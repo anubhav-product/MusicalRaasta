@@ -5,6 +5,8 @@ import { ROADS, allStops, chapterThumbs, siteTotals, SITE, hindiFor } from '../l
 import GodFigure from '../components/GodFigure.jsx'
 import apollo from '../assets/gods/apollo-lyre.webp'
 import slayer from '../assets/gods/python-slayer.webp'
+import athenaImg from '../assets/gods/athena.webp'
+import hermesImg from '../assets/gods/hermes.webp'
 import bust from '../assets/statues/bust.jpg'
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion.js'
 
@@ -92,6 +94,32 @@ function Roads({ reduced }) {
   )
 }
 
+const GODS = [
+  { name: 'Apollo', role: 'AI Master DJ', line: 'Runs the whole night. Never stops.', img: apollo },
+  { name: 'Athena', role: 'Co-Pilot', line: 'You pick the song. She plans the blend.', img: athenaImg },
+  { name: 'Hermes', role: 'Manual', line: 'Quick hands. Both decks are yours.', img: hermesImg },
+  { name: 'The Slayer', role: 'For Fun', line: 'The loud road’s patron, mid-stride.', img: slayer },
+]
+
+function Gods({ reduced }) {
+  return (
+    <section className="mx-auto max-w-7xl px-5 py-20 sm:px-8">
+      <motion.p {...rise(reduced)} className="text-[11px] font-semibold uppercase tracking-[0.3em] text-gold">Behind the decks</motion.p>
+      <motion.h2 {...rise(reduced, 1)} className="mt-3 max-w-2xl font-sans-bold text-4xl font-extrabold tracking-tight sm:text-5xl">Meet the gods in the booth<Gold /></motion.h2>
+      <ul className="mt-12 grid grid-cols-2 gap-x-4 gap-y-12 lg:grid-cols-4">
+        {GODS.map((g, i) => (
+          <motion.li key={g.name} {...rise(reduced, i * 0.6)} className="text-center">
+            <GodFigure src={g.img} alt={`${g.name}, in gold shades`} fade className="mx-auto h-64 w-full max-w-[16rem] sm:h-80" depth={0.8} />
+            <p className="mt-4 font-sans-bold text-xl font-extrabold">{g.name}</p>
+            <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-gold">{g.role}</p>
+            <p className="mx-auto mt-2 max-w-[14rem] text-sm leading-relaxed text-paper/55">{g.line}</p>
+          </motion.li>
+        ))}
+      </ul>
+    </section>
+  )
+}
+
 function Stops({ reduced }) {
   const stops = useMemo(() => allStops(), [])
   return (
@@ -158,6 +186,7 @@ export default function Landing() {
     <main className="relative overflow-hidden bg-ink text-paper">
       <Hero totals={totals} reduced={reduced} />
       <Roads reduced={reduced} />
+      <Gods reduced={reduced} />
       <Stops reduced={reduced} />
       <DJBand reduced={reduced} />
       <About reduced={reduced} />

@@ -34,7 +34,8 @@ export default function GodFigure({ src, alt, className = '', sun = true, fade =
         {sun && (
           <div aria-hidden className="absolute left-1/2 top-[44%] aspect-square w-[88%] rounded-full"
             style={{ transform: 'translate3d(calc(-50% + var(--sx,0px)), calc(-50% + var(--sy,0px)), -60px)',
-              background: 'radial-gradient(circle at 35% 30%, #ffe066 0%, #ffc900 45%, #e3a800 100%)',
+              backgroundColor: '#ffc900',
+              backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' seed='4'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .25 0 0 0 0 0 0 0 0 1.6 -.55'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"), radial-gradient(circle at 35% 30%, #ffe066 0%, #ffc900 48%, #e8aa00 100%)`,
               boxShadow: '0 0 90px rgba(255,201,0,.28)' }} />
         )}
         <img src={src} alt={alt} draggable="false"
