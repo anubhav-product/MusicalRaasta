@@ -5,6 +5,10 @@ import { AutoDJ, STYLES } from '../dj/autodj.js'
 import { LIBRARY } from '../dj/library.js'
 import { usePlayer } from '../player/context.js'
 import djStatue from '../assets/statues/dj.jpg'
+import GodFigure from '../components/GodFigure.jsx'
+import apollo from '../assets/gods/apollo-lyre.webp'
+import athena from '../assets/gods/athena.webp'
+import hermes from '../assets/gods/hermes.webp'
 
 const COLORS = ['#ffc900', '#f5f3ef']
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
@@ -210,11 +214,42 @@ function Stage({ live, level, status, platterA, platterB }) {
   )
 }
 
+// Three modes, three gods: Apollo (music) runs the night for you, Athena (strategy) lets you
+// choose and plans the blends, Hermes (the messenger, quick hands) hands you both decks.
 const MODES = [
-  ['manual', 'Manual', 'You run both decks'],
-  ['auto', 'AI Auto', 'The AI picks and mixes'],
-  ['copilot', 'Co-Pilot', 'You pick, the AI blends'],
+  { id: 'master', god: 'Apollo', name: 'AI Master DJ', line: 'Pick a vibe. It runs the night — and never stops.', img: apollo },
+  { id: 'copilot', god: 'Athena', name: 'Co-Pilot', line: 'You choose what’s next. The AI blends it in.', img: athena },
+  { id: 'manual', god: 'Hermes', name: 'Manual', line: 'Both decks, every knob. Your hands.', img: hermes },
 ]
+
+// Vibes for the Master DJ: every stop of both roads is a segment of the library.
+const SEGMENTS = (() => {
+  const m = new Map()
+  for (const t of LIBRARY) {
+    if (!m.has(t.chapterSlug)) m.set(t.chapterSlug, { slug: t.chapterSlug, name: t.chapterName, road: t.roadId, count: 0 })
+    m.get(t.chapterSlug).count++
+  }
+  return [...m.values()]
+})()
+
+function ModeCards({ mode, onPick }) {
+  return (
+    <div role="tablist" aria-label="DJ mode" className="grid gap-3 sm:grid-cols-3">
+      {MODES.map((m) => {
+        const on = mode === m.id
+        return (
+          <button key={m.id} role="tab" aria-selected={on} onClick={() => onPick(m.id)}
+            className={`group relative h-44 overflow-hidden rounded-[1.6rem] border p-4 text-left transition ${on ? 'border-[#ffc900] bg-[#ffc900]/[0.08] shadow-[0_0_50px_-12px_rgba(255,201,0,.5)]' : 'border-white/10 bg-white/[0.03] hover:border-white/25'}`}>
+            <span className={`text-[10px] font-semibold uppercase tracking-[0.26em] ${on ? 'text-[#ffc900]' : 'text-white/45'}`}>{m.god}</span>
+            <span className="mt-1 block max-w-[62%] font-sans-bold text-xl font-extrabold leading-tight tracking-tight">{m.name}</span>
+            <span className="mt-2 block max-w-[58%] text-[12px] leading-snug text-white/55">{m.line}</span>
+            <GodFigure src={m.img} alt="" sun={false} still depth={0.6} className="pointer-events-none absolute -bottom-2 -right-2 h-[88%] w-[46%]" />
+          </button>
+        )
+      })}
+    </div>
+  )
+}
 
 export default function DJ() {
   const { isPlaying, toggle } = usePlayer()
@@ -222,13 +257,15 @@ export default function DJ() {
   const [tick, setTick] = useState(0)
   const [loading, setLoading] = useState([false, false])
   const [error, setError] = useState('')
-  const [mode, setMode] = useState('copilot')
+  const [mode, setMode] = useState('master')
   const [style, setStyle] = useState('auto')
   const [setLen, setSetLen] = useState(120)
+  const [vibe, setVibe] = useState([]) // chapter slugs; empty = all night
   const [log, setLog] = useState([])
   const [aiOn, setAiOn] = useState(false)
   const [level, setLevel] = useState(0)
   const ai = useRef(null)
+  const auto = useRef(false)
 
   useEffect(() => { if (isPlaying) toggle() }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
@@ -252,6 +289,14 @@ export default function DJ() {
 
   useEffect(() => { if (ai.current) { ai.current.style = style; ai.current.setLength = setLen } }, [style, setLen, engine])
 
+  const startAI = useCallback(async () => { setAiOn(true); await ai.current.start(style) }, [style])
+  const stopAI = () => { ai.current?.stop(); setAiOn(false) }
+
+  // The Master DJ runs by itself: entering the booth in this mode starts the set at once.
+  useEffect(() => {
+    if (engine && mode === 'master' && !auto.current) { auto.current = true; startAI() }
+  }, [engine, mode, startAI])
+
   const loadTo = useCallback(async (d, track) => {
     setError('')
     setLoading((l) => l.map((v, i) => (i === d ? true : v)))
@@ -268,13 +313,19 @@ export default function DJ() {
     engine.ramp(8000, (k) => engine.setCross(from + (to - from) * k), { ease: (k) => k * k * (3 - 2 * k) })
   }
 
-  const pickMode = (m) => {
+  const pickMode = async (m) => {
     setMode(m)
-    if (m === 'manual' && aiOn) { ai.current.stop(); setAiOn(false) }
-    if (m === 'auto' && ai.current) { ai.current.queue = []; ai.current.refresh() }
+    if (!ai.current) return
+    if (m === 'manual') { if (aiOn) stopAI(); return }
+    if (m === 'master') { ai.current.queue = []; ai.current.refresh(); if (!aiOn) await startAI() }
   }
-  const startAI = async () => { setAiOn(true); await ai.current.start(style) }
-  const stopAI = () => { ai.current?.stop(); setAiOn(false) }
+
+  const chooseVibe = async (slug) => {
+    const nx = slug === 'all' ? [] : vibe.includes(slug) ? vibe.filter((x) => x !== slug) : [...vibe, slug]
+    setVibe(nx)
+    ai.current.setSegment(nx)
+    if (!aiOn) await startAI()
+  }
 
   const [a, b] = engine?.decks ?? []
   const dj = ai.current
@@ -282,6 +333,9 @@ export default function DJ() {
   const queued = new Set(queue.map((t) => t.trackId))
   const live = engine && (a.playing || b.playing)
   const status = !engine ? 'Booth is off' : aiOn ? (dj.transitioning ? 'AI blending…' : 'AI is mixing') : live ? 'Manual mix' : 'Ready'
+  const next = dj?.next
+  const liveTrack = dj ? dj.liveDeck.track : null
+  const pill = (on) => `rounded-full px-4 py-1.5 text-xs transition ${on ? 'bg-[#ffc900] font-semibold text-black' : 'border border-white/15 text-white/70 hover:bg-white/10'}`
 
   if (!engine) {
     return (
@@ -290,27 +344,66 @@ export default function DJ() {
           <p className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.3em] text-white/70">The booth <span className="h-1 w-8 rounded-full bg-[#ffc900]" /></p>
           <h1 className="mt-5 font-sans-bold text-6xl font-extrabold leading-[0.95] tracking-[-0.035em] sm:text-7xl">DJ Studio<span className="text-[#ffc900]">.</span></h1>
           <p className="mt-6 max-w-md text-base leading-relaxed text-white/65">
-            Two decks, EQ, filter, echo, loops and tempo sync across {LIBRARY.length} songs. Run it by hand, let the AI play
-            the whole set, or be the co-pilot — you choose what’s next and the AI blends it in with fades and drops.
+            Three ways to play across {LIBRARY.length} songs, each ruled by a god. Let <b className="text-white">Apollo</b>, the AI Master DJ, run
+            a non-stop night; plan it with <b className="text-white">Athena</b> as co-pilot; or take both decks like <b className="text-white">Hermes</b>.
           </p>
-          <ul className="mt-6 flex flex-wrap gap-2 text-xs text-white/70">
-            {MODES.map(([id, l, d]) => <li key={id} className="rounded-full border border-white/15 px-3 py-1.5"><b className="text-white">{l}</b> · {d}</li>)}
-          </ul>
-          <button onClick={power} className="mt-9 rounded-full bg-[#ffc900] px-8 py-3.5 text-sm font-semibold text-black transition hover:-translate-y-0.5 active:scale-95">Enter the booth →</button>
-          <p className="mt-4 text-xs text-white/40">Best with headphones. Songs are 30-second previews, so the AI loops the hook to stretch each one.</p>
+          <button onClick={power} className="mt-9 rounded-full bg-[#ffc900] px-8 py-3.5 text-sm font-semibold text-black transition hover:-translate-y-0.5 active:scale-95">Enter the booth — start the AI set →</button>
+          <p className="mt-4 text-xs text-white/40">Best with headphones. Songs are 30-second previews, so the AI loops and roams each hook to keep the night moving.</p>
         </div>
         <Stage live={false} level={0} status="Booth is off" />
       </main>
     )
   }
 
-  const next = dj.next
-  const aiControls = (
+  const masterPanel = (
+    <>
+      <p className="text-[10px] font-semibold uppercase tracking-[0.26em] text-white/45">Choose the vibe</p>
+      <div className="mt-3 flex flex-wrap gap-2">
+        <button onClick={() => chooseVibe('all')} className={pill(!vibe.length)}>All night</button>
+      </div>
+      {['within-you', 'for-fun'].map((r) => (
+        <div key={r} className="mt-4">
+          <p className="text-[10px] uppercase tracking-[0.22em] text-white/35">{r === 'within-you' ? 'Within You · the slow road' : 'For Fun · the loud road'}</p>
+          <div className="mt-2 flex flex-wrap gap-2">
+            {SEGMENTS.filter((x) => x.road === r).map((x) => (
+              <button key={x.slug} onClick={() => chooseVibe(x.slug)} className={pill(vibe.includes(x.slug))}>{x.name} <span className="opacity-50">{x.count}</span></button>
+            ))}
+          </div>
+        </div>
+      ))}
+      <div className="mt-6 rounded-2xl border border-white/10 bg-black/30 p-4">
+        <p className="text-[10px] uppercase tracking-[0.24em] text-white/45">{aiOn ? 'Now playing' : 'Ready'}</p>
+        {liveTrack ? (
+          <div className="mt-2 flex items-center gap-3">
+            <img src={liveTrack.artwork} alt="" className="h-12 w-12 rounded-lg object-cover" />
+            <div className="min-w-0"><p className="truncate text-sm font-semibold">{liveTrack.title}</p><p className="truncate text-xs text-white/45">{liveTrack.artist}</p></div>
+          </div>
+        ) : <p className="mt-2 text-sm text-white/40">Starting…</p>}
+        <p className="mt-3 text-[10px] uppercase tracking-[0.24em] text-white/45">Up next</p>
+        <p className="mt-1 truncate text-sm text-white/70">{next ? `${next.t.title} · ${next.t.artist}` : 'The AI is choosing…'}</p>
+      </div>
+      <div className="mt-4 flex flex-wrap items-center gap-3">
+        <button disabled={!aiOn || !next} onClick={() => dj.forceNow('auto')} className="rounded-full border border-white/20 px-5 py-2.5 text-sm font-semibold transition hover:bg-white/10 disabled:opacity-30">Skip to next ▸▸</button>
+        <button onClick={aiOn ? stopAI : startAI} className="rounded-full px-5 py-2.5 text-sm font-semibold text-black" style={{ background: aiOn ? '#fca5a5' : '#ffc900' }}>{aiOn ? 'Stop' : 'Resume the set'}</button>
+      </div>
+      <details className="mt-5 text-sm text-white/60">
+        <summary className="cursor-pointer text-[11px] uppercase tracking-[0.24em] text-white/45">Fine-tune</summary>
+        <p className="mt-3 text-[10px] uppercase tracking-[0.24em] text-white/45">Transition</p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {[['auto', 'AI decides'], ...Object.entries(STYLES).map(([id, st]) => [id, st.label])].map(([id, l]) => <button key={id} onClick={() => setStyle(id)} className={pill(style === id)}>{l}</button>)}
+        </div>
+        <p className="mt-4 text-[10px] uppercase tracking-[0.24em] text-white/45">Time per track</p>
+        <div className="mt-2 flex flex-wrap gap-2">
+          {[[60, '1 min'], [120, '2 min'], [180, '3 min'], [240, '4 min']].map(([v, l]) => <button key={v} onClick={() => setSetLen(v)} className={pill(setLen === v)}>{l}</button>)}
+        </div>
+      </details>
+    </>
+  )
+
+  const copilotPanel = (
     <>
       <div className="flex flex-wrap items-center gap-3">
-        <button onClick={aiOn ? stopAI : startAI}
-          className="rounded-full px-6 py-3 text-sm font-semibold text-black transition hover:-translate-y-0.5 active:scale-95"
-          style={{ background: aiOn ? '#fca5a5' : '#ffc900' }}>{aiOn ? 'Stop the set' : mode === 'copilot' ? 'Start the set' : 'Start AI set'}</button>
+        <button onClick={aiOn ? stopAI : startAI} className="rounded-full px-6 py-3 text-sm font-semibold text-black transition hover:-translate-y-0.5 active:scale-95" style={{ background: aiOn ? '#fca5a5' : '#ffc900' }}>{aiOn ? 'Stop the set' : 'Start the set'}</button>
         <button disabled={!aiOn || !next} onClick={() => dj.forceNow('auto')} className="rounded-full border border-white/20 px-5 py-3 text-sm font-semibold transition hover:bg-white/10 disabled:opacity-30">Blend now</button>
         <button disabled={!aiOn || !next} onClick={() => dj.forceNow('drop')} className="rounded-full border border-white/20 px-5 py-3 text-sm font-semibold transition hover:bg-white/10 disabled:opacity-30">Drop now</button>
       </div>
@@ -320,29 +413,27 @@ export default function DJ() {
           <div className="mt-2 flex items-center gap-3">
             <img src={next.t.artwork} alt="" className="h-11 w-11 rounded-lg object-cover" />
             <div className="min-w-0"><p className="truncate text-sm">{next.t.title}</p>
-              <p className="truncate text-xs text-white/45">{next.t.artist} · {Math.round(next.info.bpm)} BPM · {dj.next.fromQueue ? 'your pick' : 'AI’s pick'}</p></div>
+              <p className="truncate text-xs text-white/45">{next.t.artist} · {Math.round(next.info.bpm)} BPM · {next.fromQueue ? 'your pick' : 'AI’s pick'}</p></div>
           </div>
         ) : <p className="mt-2 text-sm text-white/40">{aiOn ? 'Choosing…' : 'Start the set and the DJ lines up a track here.'}</p>}
       </div>
       <p className="mt-5 text-[10px] uppercase tracking-[0.24em] text-white/45">Transition</p>
       <div className="mt-2 flex flex-wrap gap-2">
-        {[['auto', 'AI decides'], ...Object.entries(STYLES).map(([id, s]) => [id, s.label])].map(([id, l]) => (
-          <button key={id} onClick={() => setStyle(id)} title={STYLES[id]?.inspired}
-            className={`rounded-full px-4 py-1.5 text-xs transition ${style === id ? 'bg-[#ffc900] font-semibold text-black' : 'border border-white/15 text-white/70 hover:bg-white/10'}`}>{l}</button>
-        ))}
+        {[['auto', 'AI decides'], ...Object.entries(STYLES).map(([id, st]) => [id, st.label])].map(([id, l]) => <button key={id} onClick={() => setStyle(id)} title={STYLES[id]?.inspired} className={pill(style === id)}>{l}</button>)}
       </div>
       <p className="mt-5 text-[10px] uppercase tracking-[0.24em] text-white/45">Time per track</p>
       <div className="mt-2 flex flex-wrap gap-2">
-        {[[60, '1 min'], [120, '2 min'], [180, '3 min'], [240, '4 min']].map(([v, l]) => (
-          <button key={v} onClick={() => setSetLen(v)} className={`rounded-full px-4 py-1.5 text-xs transition ${setLen === v ? 'bg-[#ffc900] font-semibold text-black' : 'border border-white/15 text-white/70 hover:bg-white/10'}`}>{l}</button>
-        ))}
+        {[[60, '1 min'], [120, '2 min'], [180, '3 min'], [240, '4 min']].map(([v, l]) => <button key={v} onClick={() => setSetLen(v)} className={pill(setLen === v)}>{l}</button>)}
       </div>
     </>
   )
 
+  const cur = MODES.find((m) => m.id === mode)
   return (
     <main className="mx-auto max-w-7xl px-5 pb-20 pt-8 sm:px-8">
-      <div className="grid items-start gap-8 lg:grid-cols-[0.9fr_1.1fr]">
+      <ModeCards mode={mode} onPick={pickMode} />
+
+      <div className="mt-8 grid items-start gap-8 lg:grid-cols-[0.9fr_1.1fr]">
         <div className="lg:sticky lg:top-24">
           <Stage live={!!live} level={level} status={status} platterA={a.playing} platterB={b.playing} />
           <div className="mt-4 flex items-center gap-4 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3">
@@ -354,23 +445,19 @@ export default function DJ() {
 
         <div className="space-y-5">
           <section className="rounded-[2rem] border border-white/10 bg-white/[0.03] p-5 sm:p-7">
-            <div role="tablist" aria-label="Mode" className="grid grid-cols-3 gap-1 rounded-full bg-black/40 p-1">
-              {MODES.map(([id, l]) => (
-                <button key={id} role="tab" aria-selected={mode === id} onClick={() => pickMode(id)}
-                  className={`rounded-full px-3 py-2.5 text-[13px] font-semibold transition ${mode === id ? 'bg-[#ffc900] text-black' : 'text-white/60 hover:text-white'}`}>{l}</button>
-              ))}
+            <h2 className="font-sans-bold text-2xl font-extrabold tracking-tight">{cur.name}<span className="text-[#ffc900]">.</span> <span className="ml-1 text-sm font-medium text-white/40">{cur.god}</span></h2>
+            <p className="mt-1 text-sm text-white/55">{cur.line}</p>
+            <div className="mt-5">
+              {mode === 'master' && masterPanel}
+              {mode === 'copilot' && copilotPanel}
+              {mode === 'manual' && (
+                <div className="flex flex-wrap items-center gap-3">
+                  <button onClick={() => blend(false)} className="rounded-full border border-white/20 px-5 py-2.5 text-sm font-semibold hover:bg-white/10">◂ Blend to A</button>
+                  <button onClick={() => blend(true)} className="rounded-full border border-white/20 px-5 py-2.5 text-sm font-semibold hover:bg-white/10">Blend to B ▸</button>
+                  <div className="min-w-40 flex-1"><Slider label="Crossfader" value={engine.cross} onChange={(v) => { engine.clearTasks(); engine.setCross(v); setTick((n) => n + 1) }} onDouble={() => engine.setCross(0.5)} accent="#f5f3ef" /></div>
+                </div>
+              )}
             </div>
-            <p className="mt-4 text-sm text-white/55">{MODES.find((m) => m[0] === mode)[2]}.
-              {mode === 'copilot' && ' Add songs with “+ Next” in the library — the AI beat-matches and blends each into the one playing.'}
-              {mode === 'manual' && ' Load tracks onto the decks below and use the crossfader.'}
-              {mode === 'auto' && ' The AI follows an energy arc and explains every move.'}</p>
-            <div className="mt-5">{mode === 'manual' ? (
-              <div className="flex flex-wrap items-center gap-3">
-                <button onClick={() => blend(false)} className="rounded-full border border-white/20 px-5 py-2.5 text-sm font-semibold hover:bg-white/10">◂ Blend to A</button>
-                <button onClick={() => blend(true)} className="rounded-full border border-white/20 px-5 py-2.5 text-sm font-semibold hover:bg-white/10">Blend to B ▸</button>
-                <div className="min-w-40 flex-1"><Slider label="Crossfader" value={engine.cross} onChange={(v) => { engine.clearTasks(); engine.setCross(v); setTick((n) => n + 1) }} onDouble={() => engine.setCross(0.5)} accent="#f5f3ef" /></div>
-              </div>
-            ) : aiControls}</div>
           </section>
 
           {mode === 'copilot' && (
@@ -388,14 +475,14 @@ export default function DJ() {
                     </li>
                   ))}
                 </ol>
-              ) : <p className="mt-3 text-sm text-white/40">Empty — the AI will choose until you add something.</p>}
+              ) : <p className="mt-3 text-sm text-white/40">Empty — add songs with “+ Next” in the library below. Until then the AI chooses.</p>}
             </section>
           )}
 
           <section className="rounded-[2rem] border border-white/10 bg-white/[0.03] p-5 sm:p-7">
             <h2 className="text-[11px] font-semibold uppercase tracking-[0.3em] text-[#ffc900]">The DJ’s decisions</h2>
             <ol className="mt-4 max-h-60 space-y-3 overflow-y-auto pr-1" data-lenis-prevent>
-              {!log.length && <li className="text-sm text-white/40">Start a set — every choice shows up here with the reason.</li>}
+              {!log.length && <li className="text-sm text-white/40">Every choice shows up here with the reason.</li>}
               {log.map((l) => (
                 <li key={l.t + l.title} className="border-l-2 border-[#ffc900]/60 pl-3"><p className="text-sm">{l.title}</p><p className="mt-0.5 text-xs leading-snug text-white/50">{l.detail}</p></li>
               ))}
@@ -407,13 +494,16 @@ export default function DJ() {
 
       {error && <p role="alert" className="mt-6 rounded-lg border border-red-400/30 bg-red-500/10 px-4 py-2 text-sm text-red-200">{error}</p>}
 
-      <h2 className="mb-4 mt-14 text-[11px] font-semibold uppercase tracking-[0.3em] text-[#ffc900]">Decks</h2>
-      <div className="grid gap-5 lg:grid-cols-2">
-        <DeckPanel deck={a} other={b} engine={engine} accent={COLORS[0]} tick={tick} loading={loading[0]} />
-        <DeckPanel deck={b} other={a} engine={engine} accent={COLORS[1]} tick={tick} loading={loading[1]} />
-      </div>
-
-      <div className="mt-8"><Library onLoad={loadTo} onQueue={mode === 'copilot' ? (t) => { dj.enqueue(t); setTick((n) => n + 1) } : null} queued={queued} /></div>
+      {mode !== 'master' && (
+        <>
+          <h2 className="mb-4 mt-14 text-[11px] font-semibold uppercase tracking-[0.3em] text-[#ffc900]">Decks</h2>
+          <div className="grid gap-5 lg:grid-cols-2">
+            <DeckPanel deck={a} other={b} engine={engine} accent={COLORS[0]} tick={tick} loading={loading[0]} />
+            <DeckPanel deck={b} other={a} engine={engine} accent={COLORS[1]} tick={tick} loading={loading[1]} />
+          </div>
+          <div className="mt-8"><Library onLoad={loadTo} onQueue={mode === 'copilot' ? (t) => { dj.enqueue(t); setTick((n) => n + 1) } : null} queued={queued} /></div>
+        </>
+      )}
     </main>
   )
 }

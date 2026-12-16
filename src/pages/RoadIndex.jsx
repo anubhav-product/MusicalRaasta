@@ -1,6 +1,9 @@
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { chapterThumbs, getRoad, hindiFor, typeFor } from '../lib/roads.js'
+import GodFigure from '../components/GodFigure.jsx'
+import apollo from '../assets/gods/apollo-lyre.webp'
+import slayer from '../assets/gods/python-slayer.webp'
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion.js'
 
 const rise = (reduced, i = 0) => ({
@@ -17,7 +20,6 @@ export default function RoadIndex({ roadId }) {
   const type = typeFor(roadId)
   const total = road.chapters.reduce((n, c) => n + c.songs.length, 0)
   const first = road.chapters[0]
-  const fan = road.chapters.slice(0, 3).map((c) => chapterThumbs(roadId, c.slug)[1] ?? chapterThumbs(roadId, c.slug)[0])
 
   return (
     <main className="relative bg-ink pb-24 text-paper">
@@ -39,12 +41,8 @@ export default function RoadIndex({ roadId }) {
                 <p className="text-sm text-paper/50"><b className="text-paper">{road.chapters.length}</b> stops · <b className="text-paper">{total}</b> songs</p>
               </motion.div>
             </div>
-            <motion.div {...rise(reduced, 2)} className="relative mx-auto h-[22rem] w-full max-w-md sm:h-[26rem]" aria-hidden>
-              {fan.map((src, i) => (
-                <img key={src} src={src} alt="" className="absolute h-[78%] w-[62%] rounded-[2rem] object-cover shadow-2xl ring-1 ring-white/10"
-                  style={{ left: `${i * 18}%`, top: `${[6, 14, 2][i]}%`, transform: `rotate(${[-7, 4, 11][i]}deg)`, zIndex: i }} />
-              ))}
-              <span className="absolute -bottom-2 right-0 z-10 grid h-24 w-24 rotate-12 place-items-center rounded-full bg-gold text-center text-[10px] font-extrabold uppercase leading-tight tracking-wider text-ink">Take<br />the<br />road</span>
+            <motion.div {...rise(reduced, 2)} className="relative mx-auto h-[26rem] w-full max-w-md sm:h-[34rem]">
+              <GodFigure src={road.id === 'for-fun' ? slayer : apollo} alt={road.id === 'for-fun' ? 'A bronze Apollo in mid-stride' : 'A marble Apollo playing the lyre'} className="h-full w-full" />
             </motion.div>
           </div>
         </div>

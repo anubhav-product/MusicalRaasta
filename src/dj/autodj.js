@@ -71,6 +71,7 @@ export class AutoDJ {
     this.style = 'auto'
     this.played = new Set()
     this.next = null
+    this.segment = null // Set of chapter slugs the AI may draw from; null = the whole library
     this.queue = [] // tracks the human has chosen to play next, in order
     this.force = null // {style} when the human presses Blend/Drop now
     this.dirty = false
@@ -109,6 +110,13 @@ export class AutoDJ {
     this.e.clearTasks()
   }
 
+  /** Choose the vibe: the chapter slugs the AI draws from (empty/null = everything). */
+  setSegment(slugs) {
+    this.segment = slugs && slugs.length ? new Set(slugs) : null
+    this.say('Vibe changed', this.segment ? `Now drawing from ${this.segment.size} stop${this.segment.size > 1 ? 's' : ''}.` : 'Now drawing from the whole library.')
+    this.refresh()
+  }
+
   enqueue(track) {
     if (this.queue.some((t) => t.trackId === track.trackId)) return
     this.queue.push(track)
@@ -132,8 +140,13 @@ export class AutoDJ {
   say(title, detail) { this.log?.({ title, detail, t: Date.now() }) }
 
   pick(cur, target, n = 6) {
-    let pool = this.lib.filter((t) => !this.played.has(t.trackId))
-    if (pool.length < 12) { this.played.clear(); if (this.liveDeck.track) this.played.add(this.liveDeck.track.trackId); pool = this.lib.filter((t) => !this.played.has(t.trackId)) }
+    const inSeg = (t) => !this.segment || this.segment.has(t.chapterSlug)
+    let pool = this.lib.filter((t) => inSeg(t) && !this.played.has(t.trackId))
+    if (pool.length < 4) { // heard most of this vibe: start the rotation again, never stop
+      this.played.clear(); if (this.liveDeck.track) this.played.add(this.liveDeck.track.trackId)
+      pool = this.lib.filter((t) => inSeg(t) && !this.played.has(t.trackId))
+    }
+    if (!pool.length) pool = this.lib.filter((t) => !this.played.has(t.trackId))
     const scored = pool.map((t) => {
       let s = Math.random() * 0.35 // a human has taste; ties shouldn't be deterministic
       if (cur) {

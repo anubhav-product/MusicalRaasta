@@ -2,6 +2,9 @@ import { useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { ROADS, allStops, chapterThumbs, siteTotals, SITE, hindiFor } from '../lib/roads.js'
+import GodFigure from '../components/GodFigure.jsx'
+import apollo from '../assets/gods/apollo-lyre.webp'
+import slayer from '../assets/gods/python-slayer.webp'
 import bust from '../assets/statues/bust.jpg'
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion.js'
 
@@ -23,7 +26,6 @@ function Pill({ to, children, variant = 'gold', ...rest }) {
 function Hero({ totals, reduced }) {
   return (
     <section className="relative isolate overflow-hidden pb-16 pt-12 sm:pt-16">
-      <div aria-hidden className="pointer-events-none absolute -right-40 -top-40 -z-10 h-[40rem] w-[40rem] rounded-full bg-gold/[0.07] blur-3xl" />
       <div className="mx-auto grid max-w-7xl items-center gap-10 px-5 sm:px-8 lg:grid-cols-[1.05fr_0.95fr]">
         <div>
           <motion.p {...rise(reduced)} className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.3em] text-paper/80">
@@ -70,6 +72,7 @@ function Roads({ reduced }) {
                 <div className="relative h-72 overflow-hidden">
                   <img src={hero} alt="" className="h-full w-full object-cover transition duration-700 group-hover:scale-105" />
                   <div className="absolute inset-0 bg-gradient-to-t from-ink via-ink/30 to-transparent" />
+                  <GodFigure src={road.id === 'for-fun' ? slayer : apollo} alt="" sun={false} fade className="pointer-events-none absolute -bottom-6 right-4 h-[115%] w-[36%]" />
                   <span className="absolute left-5 top-5 rounded-full bg-gold px-3 py-1 text-[10px] font-bold uppercase tracking-[0.2em] text-ink">{road.tagline}</span>
                 </div>
                 <div className="p-7">

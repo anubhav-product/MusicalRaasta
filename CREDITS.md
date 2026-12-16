@@ -161,3 +161,13 @@ All chapter backdrops are from [Unsplash](https://unsplash.com), used under the 
 - `08.jpg` — Arthur Podzolkin · [9DwV82Sv6_A](https://unsplash.com/photos/9DwV82Sv6_A)
 - `09.jpg` — Zhiqiang Wang · [SV6RwyMD178](https://unsplash.com/photos/SV6RwyMD178)
 - `10.jpg` — Luke Miller · [eJHPp15qDTg](https://unsplash.com/photos/eJHPp15qDTg)
+
+## Statue imagery
+
+Cut-out and toned for this site; sources are public domain or CC0 (no attribution required, credited anyway):
+
+- **Apollo Musagetes** (Pio-Clementino, Vatican Museums) — Wikimedia Commons, public domain.
+- **Head of Athena, influenced by Skopas** (Museo archeologico nazionale, Venice) — Wikimedia Commons, public domain.
+- **Head of Hermes by Praxiteles, Olympia** (historic print, Rijksmuseum) — Wikimedia Commons, CC0.
+- **Apollo the Python-Slayer, attributed to Praxiteles** (Cleveland Museum of Art, 2004.30) — Wikimedia Commons, CC0.
+- The neon-glasses bust, DJ statue and sunglasses statue on the home, DJ and end pages were supplied by the site owner.
