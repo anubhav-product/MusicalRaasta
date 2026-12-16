@@ -38,8 +38,7 @@ export function analyze(buffer) {
   for (let f = 1; f < frames; f++) onset[f] = Math.max(0, env[f] - env[f - 1])
 
   const fps = sr / hop
-  let best = { score: -1, bpm: 120, lag: 0 }
-  for (let bpm = 70; bpm <= 170; bpm += 0.5) {
+  const scoreAt = (bpm) => {
     const lag = (60 / bpm) * fps
     let score = 0
     for (let k = 0; k < 40; k++) {
@@ -48,10 +47,18 @@ export function analyze(buffer) {
       const a = Math.floor(idx), t = idx - a
       score += onset[a] * (1 - t) + onset[a + 1] * t
     }
-    // Mild prior toward the 90–140 range where most songs sit, to resolve half/double ambiguity.
-    const prior = bpm >= 90 && bpm <= 140 ? 1.06 : 1
-    score *= prior
-    if (score > best.score) best = { score, bpm, lag }
+    return score
+  }
+  // Score every candidate once, then judge each tempo together with its half and double
+  // time: the true tempo is the one whose harmonics all agree, which fixes the classic 2x / 0.5x errors.
+  const table = new Map()
+  for (let bpm = 36; bpm <= 320; bpm += 0.5) table.set(bpm, scoreAt(bpm))
+  const at = (b) => table.get(Math.round(b * 2) / 2) ?? 0
+  let best = { score: -1, bpm: 120, lag: 0 }
+  for (let bpm = 72; bpm <= 160; bpm += 0.5) {
+    let score = at(bpm) + 0.5 * at(bpm * 2) + 0.5 * at(bpm / 2)
+    score *= bpm >= 85 && bpm <= 135 ? 1.08 : 1 // most songs sit here
+    if (score > best.score) best = { score, bpm, lag: (60 / bpm) * fps }
   }
 
   // Phase: where within one beat the grid should start so it lands on the onsets.
@@ -62,7 +69,14 @@ export function analyze(buffer) {
     if (s > phaseScore) { phaseScore = s; phase = p }
   }
 
-  return { bpm: Math.round(best.bpm * 10) / 10, firstBeat: phase / fps, rms, peaks, duration: buffer.duration, key: detectKey(ch, sr) }
+  // Energy of every 8-beat phrase, so the DJ can find the quiet breakdown to exit on.
+  const firstBeat = phase / fps, plen = (60 / best.bpm) * 8, phraseE = []
+  for (let t = firstBeat; t + plen <= buffer.duration - 0.05; t += plen) {
+    let e = 0, n = 0
+    for (let i = Math.floor(t * sr); i < Math.floor((t + plen) * sr); i += 4) { e += ch[i] * ch[i]; n++ }
+    phraseE.push(Math.sqrt(e / Math.max(1, n)))
+  }
+  return { bpm: Math.round(best.bpm * 10) / 10, firstBeat, rms, peaks, duration: buffer.duration, key: detectKey(ch, sr), phraseE }
 }
 
 // Krumhansl–Schmuckler key profiles (major / minor), index 0 = tonic.

@@ -1,11 +1,11 @@
 import { useEffect, useRef } from 'react'
 
 /**
- * A statue cut-out staged to feel dimensional: a gold sun behind it, a long soft shadow
- * under it, a gold rim on the stone, and a tilt that eases toward the pointer with the
- * halo moving at a different depth so the figure appears to stand in front of it.
+ * A statue cut-out shown crisp: no glow, no ring, no heavy blur. The only effect is a
+ * slight tilt that eases toward the pointer; it is a flat 2D transform (no translateZ), so
+ * the image is never resampled, and it sits at exactly 0° whenever the pointer is idle.
  */
-export default function GodFigure({ src, alt, className = '', sun = true, fade = false, soft = false, depth = 1, still = false }) {
+export default function GodFigure({ src, alt, className = '', still = false, depth = 1 }) {
   const root = useRef(null)
 
   useEffect(() => {
@@ -18,10 +18,8 @@ export default function GodFigure({ src, alt, className = '', sun = true, fade =
       raf = requestAnimationFrame(loop)
       if (!visible) return
       cx += (tx - cx) * 0.07; cy += (ty - cy) * 0.07
-      el.style.setProperty('--ry', `${cx * 9 * depth}deg`)
-      el.style.setProperty('--rx', `${-cy * 6 * depth}deg`)
-      el.style.setProperty('--sx', `${-cx * 18 * depth}px`)
-      el.style.setProperty('--sy', `${-cy * 12 * depth}px`)
+      const ry = (cx * 4 * depth).toFixed(2), rx = (-cy * 3 * depth).toFixed(2)
+      el.style.transform = Math.abs(cx) + Math.abs(cy) < 0.002 ? 'none' : `perspective(1200px) rotateX(${rx}deg) rotateY(${ry}deg)`
     }
     addEventListener('pointermove', move)
     raf = requestAnimationFrame(loop)
@@ -29,24 +27,9 @@ export default function GodFigure({ src, alt, className = '', sun = true, fade =
   }, [still, depth])
 
   return (
-    <div ref={root} className={`${/\b(absolute|fixed)\b/.test(className) ? '' : 'relative'} ${className}`} style={{ perspective: '900px' }}>
-      <div className="absolute inset-0" style={{ transform: 'rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg))', transformStyle: 'preserve-3d' }}>
-        {sun && (
-          <div aria-hidden className="absolute left-1/2 top-[46%] aspect-square w-[84%] rounded-full"
-            style={{ transform: 'translate3d(calc(-50% + var(--sx,0px)), calc(-50% + var(--sy,0px)), -60px)',
-              border: '2px solid rgba(255,201,0,.85)',
-              background: 'radial-gradient(circle at 50% 45%, rgba(255,201,0,.20) 0%, rgba(255,201,0,.07) 55%, rgba(255,201,0,0) 72%)',
-              boxShadow: '0 0 60px rgba(255,201,0,.28), inset 0 0 50px rgba(255,201,0,.12)' }} />
-        )}
-        <img src={src} alt={alt} draggable="false"
-          className="absolute inset-0 h-full w-full object-contain object-bottom"
-          style={{
-            transform: 'translateZ(30px)',
-            filter: 'drop-shadow(0 26px 30px rgba(0,0,0,.75)) drop-shadow(0 0 1px rgba(255,214,64,.6))',
-            ...(soft ? { WebkitMaskImage: 'linear-gradient(90deg,transparent,#000 16%,#000 84%,transparent), linear-gradient(180deg,#000 70%,transparent 100%)', maskImage: 'linear-gradient(90deg,transparent,#000 16%,#000 84%,transparent), linear-gradient(180deg,#000 70%,transparent 100%)', WebkitMaskComposite: 'source-in', maskComposite: 'intersect' } : null),
-            ...(fade && !soft ? { WebkitMaskImage: 'linear-gradient(180deg,#000 72%,transparent 100%)', maskImage: 'linear-gradient(180deg,#000 72%,transparent 100%)' } : null),
-          }} />
-      </div>
+    <div ref={root} className={`${/\b(absolute|fixed)\b/.test(className) ? '' : 'relative'} ${className}`}>
+      <img src={src} alt={alt} draggable="false" decoding="async"
+        className="absolute inset-0 h-full w-full object-contain object-bottom" />
     </div>
   )
 }

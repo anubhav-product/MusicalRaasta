@@ -45,6 +45,15 @@ export const STYLES = {
   },
 }
 
+// Genre rules: each stop has a house style for being mixed into, the way a DJ changes
+// approach between a ghazal, a Bollywood floor-filler and a bass drop.
+const GENRE_STYLE = {
+  'ghazals-soul': 'emotive', 'heartbreak-longing': 'emotive', 'nostalgic-classics': 'fade',
+  'sweet-romantic': 'blend', 'shared-earphones': 'blend', 'open-road-cruise': 'blend',
+  'peppy-celebratory': 'club', 'bollywood-dance-anthems': 'club', 'international-bangers': 'club',
+  'punjabi-hip-hop-trap': 'drop', 'haryanvi-desi-bass': 'drop', 'bass-drops-electronic': 'drop',
+}
+
 const ARC = [0.35, 0.5, 0.65, 0.8, 0.92, 0.8, 0.55]
 
 export function energyOf(info) {
@@ -128,10 +137,10 @@ export class AutoDJ {
     this.refresh()
   }
 
-  enqueue(track) {
+  enqueue(track, learn = true) {
     if (this.queue.some((t) => t.trackId === track.trackId)) return
     this.queue.push(track)
-    this.learn(track, 0.6, 'You queued')
+    if (learn) this.learn(track, 0.6, 'You queued')
     this.refresh()
   }
   dequeue(id) { this.queue = this.queue.filter((t) => t.trackId !== id); this.refresh() }
@@ -220,6 +229,8 @@ export class AutoDJ {
     if (!n.locked) return n.clash > 0.5 ? 'fade' : 'emotive' // no beat lock: blend with filters/echo, not drums
     const rise = n.e - n.curE
     if (rise > 0.18) return 'drop'
+    const g = GENRE_STYLE[n.t.chapterSlug]
+    if (g) return g
     if (n.curE > 0.65 && n.e > 0.65) return 'club'
     if (n.curE < 0.5 && n.e < 0.55) return 'emotive'
     return 'blend'
@@ -269,7 +280,7 @@ export class AutoDJ {
         const at = now + left
         this.lastHopAt = at
         if (this.loopsDone % 2 === 0) {
-          this.phrase = (this.phrase + 1) % wins.length
+          this.phrase = this.exitPhrase != null && this.exitPhrase < wins.length ? this.exitPhrase : (this.phrase + 1) % wins.length
           out.hop(wins[this.phrase], 8, at)
           // a short echo throw on each phrase change, like a hand on the effects knob
           out.setEcho(0.55)
@@ -277,10 +288,20 @@ export class AutoDJ {
         }
       }
     }
+    // Breakdown exit: a DJ leaves a track on a quiet phrase, not mid-peak. A little before the
+    // blend is due, pick the quietest phrase of the clip and head for it.
+    const pe = out.info.phraseE
+    if (out.loop && pe && pe.length > 1 && this.exitPhrase == null && elapsed >= this.setLength - T - 16) {
+      this.exitPhrase = pe.indexOf(Math.min(...pe))
+      this.say('Lining up the exit', 'Heading for the quietest phrase of this track — the breakdown — to blend out of.')
+    }
     // tension build as the set length runs down
     if (out.loop) out.setFilter(Math.min(0.62, 0.5 + Math.max(0, elapsed - 25) * 0.0012))
 
-    const due = this.force || (out.loop ? elapsed >= this.setLength - T : remaining <= T + 1.2)
+    this.eta = out.loop ? Math.max(0, this.setLength - T - elapsed) : Math.max(0, remaining - T - 1.2)
+    this.planStyle = style
+    const atExit = this.exitPhrase == null || this.phrase === this.exitPhrase || elapsed >= this.setLength - T + 14
+    const due = this.force || (out.loop ? elapsed >= this.setLength - T && atExit : remaining <= T + 1.2)
     if (due) this.transition(style, T)
   }
 
@@ -305,6 +326,12 @@ export class AutoDJ {
       const beatReal = bl / out.rate
       when = e.ctx.currentTime + toBeat + Math.floor((T - toBeat) / beatReal) * beatReal
     }
+    if (out.loop) { // phrase-aligned: the new track enters exactly where the current phrase restarts
+      const phraseReal = (out.loop.end - out.loop.start) / out.rate
+      const left = Math.max(0.1, (out.loop.end - out.position) / out.rate)
+      when = e.ctx.currentTime + left + (style === 'drop' ? Math.max(0, Math.floor((T - left) / phraseReal)) * phraseReal : 0)
+    }
+    this.exitPhrase = null
     inn.syncTo(out.bpm)
     inn.setFader(1); inn.setEq('low', 0); inn.setEq('mid', 0); inn.setEq('high', 0)
     const from = this.live
@@ -366,6 +393,10 @@ export class AutoDJ {
     this.step++
     this.transitioning = false
     this.cur = null
+    // Gradual tempo return: the incoming track was nudged to match, so ease it back to its
+    // natural speed (and natural pitch) over the next while, the way a DJ rides the pitch fader home.
+    const r0 = inn.rate
+    if (Math.abs(r0 - 1) > 0.002) this.e.ramp(22000, (k) => { if (inn.playing) inn.setRate(r0 + (1 - r0) * k, 0.1) })
     this.loopsDone = 0; this.phrase = 0
     this.liveSince = this.e.ctx.currentTime
     this.prepare()

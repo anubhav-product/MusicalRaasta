@@ -173,3 +173,7 @@ Cut-out and toned for this site; sources are public domain or CC0 (no attributio
 - The neon-glasses bust, DJ statue and sunglasses statue on the home, DJ and end pages were supplied by the site owner.
 - The gold-armoured god, the winged-helmet portrait and the gold-mended bust (Apollo, Athena and Hermes on the DJ page and home) were supplied by the site owner.
 - The Slayer (winged god with sword), the galaxy-faced bust (Within You) and the crowned god with golden staff (For Fun) were also supplied by the site owner.
+
+## AI DJ
+
+The "describe your set" idea and several mixing techniques (phrase-aligned transitions, exiting on a breakdown, gradual tempo return, genre-specific transition styles, analysis caching) are inspired by [AI-DJ-Mixing-System](https://github.com/kckDeepak/AI-DJ-Mixing-System) by kckDeepak, MIT licence. No code was copied; the browser engine in `src/dj/` is an independent implementation on the Web Audio API.

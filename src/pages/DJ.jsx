@@ -3,8 +3,9 @@ import { Link } from 'react-router-dom'
 import { DJEngine } from '../dj/engine.js'
 import { AutoDJ, STYLES } from '../dj/autodj.js'
 import { LIBRARY } from '../dj/library.js'
+import { parseSet } from '../dj/prompt.js'
 import { usePlayer } from '../player/context.js'
-import djStatue from '../assets/statues/dj.jpg'
+import djStatue from '../assets/statues/dj-new.webp'
 import GodFigure from '../components/GodFigure.jsx'
 import apollo from '../assets/gods/god-apollo.webp'
 import athena from '../assets/gods/god-athena.webp'
@@ -186,38 +187,35 @@ function Library({ onLoad, onQueue, queued }) {
 }
 
 /**
- * The stage: the DJ statue at his decks. When a set is running his platters spin, the
- * gold halo breathes with the master level and a badge says what is mixing.
+ * The stage: the DJ statue standing straight on the page background — no card, no border.
+ * With a set running the platters spin, light beams sweep behind him, the statue bobs on
+ * the beat and an equaliser runs under the booth.
  */
 function Stage({ live, level, status, platterA, platterB }) {
-  const glow = 0.18 + Math.min(1, level * 1.6) * 0.5
-  const Platter = ({ x, on }) => (
-    <div className="absolute" style={{ left: `${x}%`, top: '85.2%', width: '19%', transform: 'translate(-50%, -50%)' }} aria-hidden>
-      <div style={{ transform: 'scaleY(0.27)' }}>
+  const lv = Math.min(1, level * 1.5)
+  const Platter = ({ x, y, on }) => (
+    <div className="absolute" style={{ left: `${x}%`, top: `${y}%`, width: '19.5%', transform: 'translate(-50%, -50%)' }} aria-hidden>
+      <div style={{ transform: 'scaleY(0.3)' }}>
         <div className={`aspect-square rounded-full mix-blend-screen ${on ? 'platter-spin' : ''}`}
-          style={{ background: 'conic-gradient(from 0deg, rgba(255,201,0,0) 0 62%, rgba(255,201,0,.95) 74%, rgba(255,201,0,0) 88%), repeating-radial-gradient(circle, rgba(255,201,0,.18) 0 2px, transparent 2px 7px)', boxShadow: on ? `0 0 ${20 + level * 60}px rgba(255,201,0,${0.3 + level * 0.5})` : 'none', opacity: on ? 1 : 0.35 }} />
+          style={{ background: 'conic-gradient(from 0deg, rgba(255,201,0,0) 0 62%, rgba(255,201,0,.95) 74%, rgba(255,201,0,0) 88%)', boxShadow: on ? `0 0 ${14 + lv * 36}px rgba(255,201,0,${0.25 + lv * 0.45})` : 'none', opacity: on ? 1 : 0 }} />
       </div>
     </div>
   )
-  const lv = Math.min(1, level * 1.5)
   return (
-    <div className="relative mx-auto aspect-[720/800] w-full max-w-xl overflow-hidden rounded-[2rem] bg-ink ring-1 ring-white/10">
-      <div className="absolute inset-0" style={{ background: `radial-gradient(circle at 50% 56%, rgba(255,201,0,${glow}) 0, rgba(255,201,0,0) 52%)` }} aria-hidden />
-      {/* sweeping stage lights */}
-      <div aria-hidden className={`beam-spin absolute left-1/2 top-[48%] aspect-square w-[150%] -translate-x-1/2 -translate-y-1/2 mix-blend-screen transition-opacity duration-700 ${live ? 'opacity-100' : 'opacity-25'}`}
-        style={{ background: 'conic-gradient(from 0deg, rgba(255,201,0,0) 0 8%, rgba(255,201,0,.22) 12%, rgba(255,201,0,0) 17% 50%, rgba(255,201,0,.16) 56%, rgba(255,201,0,0) 62%)', maskImage: 'radial-gradient(circle, #000 20%, transparent 62%)', WebkitMaskImage: 'radial-gradient(circle, #000 20%, transparent 62%)' }} />
-      <div className="absolute inset-x-0 bottom-0 aspect-[720/1280]" style={{ transform: live ? `translateY(${-lv * 7}px) scale(${1 + lv * 0.018})` : 'none', transformOrigin: '50% 100%', transition: 'transform 90ms ease-out' }}>
-        <img src={djStatue} alt="A marble statue in headphones working two turntables" className="h-full w-full mix-blend-lighten" />
-        <Platter x={28.5} on={platterA} />
-        <Platter x={77} on={platterB} />
+    <div className="relative mx-auto w-full max-w-xl">
+      <div aria-hidden className={`beam-spin absolute left-1/2 top-[44%] aspect-square w-[150%] -translate-x-1/2 -translate-y-1/2 mix-blend-screen transition-opacity duration-700 ${live ? 'opacity-100' : 'opacity-0'}`}
+        style={{ background: 'conic-gradient(from 0deg, rgba(255,201,0,0) 0 8%, rgba(255,201,0,.16) 12%, rgba(255,201,0,0) 17% 50%, rgba(255,201,0,.11) 56%, rgba(255,201,0,0) 62%)', maskImage: 'radial-gradient(circle, #000 18%, transparent 60%)', WebkitMaskImage: 'radial-gradient(circle, #000 18%, transparent 60%)' }} />
+      <div className="relative" style={{ transform: live ? `translateY(${-lv * 6}px)` : 'none', transition: 'transform 90ms ease-out' }}>
+        <img src={djStatue} alt="A marble statue working a DJ controller" className="block w-full" decoding="async" style={{ WebkitMaskImage: 'linear-gradient(180deg,#000 90%,transparent 100%)', maskImage: 'linear-gradient(180deg,#000 90%,transparent 100%)' }} />
+        <Platter x={15.3} y={86.2} on={platterA} />
+        <Platter x={75.5} y={86.7} on={platterB} />
       </div>
-      {/* equaliser along the booth */}
-      <div aria-hidden className="absolute inset-x-[9%] bottom-3 flex h-10 items-end justify-between gap-[3px]">
+      <div aria-hidden className="mt-3 flex h-8 items-end justify-between gap-[3px] px-[6%]">
         {Array.from({ length: 36 }).map((_, i) => (
-          <span key={i} className={`w-full rounded-full bg-[#ffc900] ${live ? 'eq-live' : ''}`} style={{ height: live ? `${14 + ((Math.sin(i * 1.7) + 1) * 30) * (0.35 + lv)}%` : '10%', opacity: live ? 0.85 : 0.25, animationDelay: `${(i % 9) * 0.07}s` }} />
+          <span key={i} className={`w-full rounded-full bg-[#ffc900] ${live ? 'eq-live' : ''}`} style={{ height: live ? `${18 + ((Math.sin(i * 1.7) + 1) * 30) * (0.35 + lv)}%` : '8%', opacity: live ? 0.85 : 0.2, animationDelay: `${(i % 9) * 0.07}s` }} />
         ))}
       </div>
-      <span className={`absolute left-4 top-4 flex items-center gap-2 rounded-full px-3 py-1.5 text-[11px] font-semibold ${live ? 'bg-[#ffc900] text-black' : 'bg-white/10 text-white/70 backdrop-blur'}`}>
+      <span className={`absolute left-0 top-0 flex items-center gap-2 rounded-full px-3 py-1.5 text-[11px] font-semibold ${live ? 'bg-[#ffc900] text-black' : 'bg-white/10 text-white/70 backdrop-blur'}`}>
         <span className={`h-2 w-2 rounded-full ${live ? 'animate-pulse bg-black' : 'bg-white/40'}`} />{status}
       </span>
     </div>
@@ -251,7 +249,7 @@ function ModeCards({ mode, onPick }) {
             <span className={`text-[10px] font-semibold uppercase tracking-[0.26em] ${on ? 'text-[#ffc900]' : 'text-white/45'}`}>{m.god}</span>
             <span className="mt-1 block max-w-[62%] font-sans-bold text-xl font-extrabold leading-tight tracking-tight">{m.name}</span>
             <span className="mt-2 block max-w-[58%] text-[12px] leading-snug text-white/55">{m.line}</span>
-            <GodFigure src={m.img} alt="" sun={false} fade still depth={0.6} className="pointer-events-none absolute -bottom-2 -right-1 h-[92%] w-[46%]" />
+            <GodFigure src={m.img} alt="" still depth={0.6} className="pointer-events-none absolute -bottom-2 -right-1 h-[92%] w-[46%]" />
           </button>
         )
       })}
@@ -269,6 +267,8 @@ export default function DJ() {
   const [style, setStyle] = useState('auto')
   const [setLen, setSetLen] = useState(120)
   const [vibe, setVibe] = useState([]) // chapter slugs; empty = all night
+  const [promptText, setPromptText] = useState('')
+  const [promptMsg, setPromptMsg] = useState('')
   const [log, setLog] = useState([])
   const [aiOn, setAiOn] = useState(false)
   const [level, setLevel] = useState(0)
@@ -328,6 +328,20 @@ export default function DJ() {
     if (m === 'master') { ai.current.queue = []; ai.current.refresh(); if (!aiOn) await startAI() }
   }
 
+  const buildFromPrompt = async () => {
+    if (!promptText.trim() || !ai.current) return
+    const r = parseSet(promptText, LIBRARY)
+    if (r.slugs.length) { setVibe(r.slugs); ai.current.setSegment(r.slugs) }
+    r.tracks.forEach((t) => ai.current.enqueue(t, false))
+    const parts = []
+    if (r.tracks.length) parts.push(`Queued ${r.tracks.length}: ${r.tracks.map((t) => t.title).join(' → ')}`)
+    if (r.slugs.length) parts.push(`Vibe: ${r.slugs.map((x) => SEGMENTS.find((g) => g.slug === x)?.name ?? x).join(', ')}`)
+    if (r.unmatched.length) parts.push(`Couldn’t place: “${r.unmatched.join('”, “')}”`)
+    setPromptMsg(parts.join(' · ') || 'Nothing matched — try a song name or a mood like “late-night drive”.')
+    if (!aiOn && (r.tracks.length || r.slugs.length)) await startAI()
+    setPromptText('')
+  }
+
   const chooseVibe = async (slug) => {
     const nx = slug === 'all' ? [] : vibe.includes(slug) ? vibe.filter((x) => x !== slug) : [...vibe, slug]
     setVibe(nx)
@@ -365,7 +379,16 @@ export default function DJ() {
 
   const masterPanel = (
     <>
-      <p className="text-[10px] font-semibold uppercase tracking-[0.26em] text-white/45">Choose the vibe</p>
+      <div className="mt-6">
+        <p className="text-[10px] font-semibold uppercase tracking-[0.26em] text-white/45">Describe your set</p>
+        <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); buildFromPrompt() }}>
+          <input value={promptText} onChange={(e) => setPromptText(e.target.value)} placeholder="start with Kun Faya Kun, then something for a late drive"
+            className="min-w-0 flex-1 rounded-full border border-white/10 bg-black/30 px-4 py-2.5 text-sm text-white outline-none placeholder:text-white/30 focus:border-white/30" />
+          <button type="submit" className="rounded-full bg-[#ffc900] px-5 py-2.5 text-sm font-semibold text-black transition hover:-translate-y-0.5 active:scale-95">Build</button>
+        </form>
+        {promptMsg && <p className="mt-2 text-xs leading-relaxed text-white/50" role="status">{promptMsg}</p>}
+      </div>
+      <p className="mt-6 text-[10px] font-semibold uppercase tracking-[0.26em] text-white/45">Choose the vibe</p>
       <div className="mt-3 flex flex-wrap gap-2">
         <button onClick={() => chooseVibe('all')} className={pill(!vibe.length)}>All night</button>
       </div>
@@ -389,6 +412,9 @@ export default function DJ() {
         ) : <p className="mt-2 text-sm text-white/40">Starting…</p>}
         <p className="mt-3 text-[10px] uppercase tracking-[0.24em] text-white/45">Up next</p>
         <p className="mt-1 truncate text-sm text-white/70">{next ? `${next.t.title} · ${next.t.artist}` : 'The AI is choosing…'}</p>
+        {aiOn && next && dj.eta != null && !dj.transitioning && (
+          <p className="mt-2 text-xs text-white/45">Blend in <b className="text-[#ffc900]">{Math.floor(dj.eta / 60)}:{String(Math.floor(dj.eta % 60)).padStart(2, '0')}</b> · {STYLES[dj.planStyle]?.label}{!next.locked ? ' · by ear (tempos too far to lock)' : ''}</p>
+        )}
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-3">
         <button disabled={!aiOn || !next} onClick={() => dj.forceNow('auto', true)} className="rounded-full border border-white/20 px-5 py-2.5 text-sm font-semibold transition hover:bg-white/10 disabled:opacity-30">Skip to next ▸▸</button>
@@ -402,6 +428,9 @@ export default function DJ() {
           <li>Phrase mixing: blends start on the beat, one bass at a time (bass-swap), with a limiter on the master.</li>
           <li>Follows a warm-up → build → peak → release energy arc, and varies the transition to fit the moment.</li>
           <li>Learns your taste: skips and queued picks shift what it plays next.</li>
+          <li>Genre rules: a ghazal gets an emotive, echo-led blend; a floor-filler gets a club blend; a bass track gets a build and drop.</li>
+          <li>Leaves each track on its quietest phrase (the breakdown), enters on a phrase boundary, then eases tempo back to natural pitch.</li>
+          <li>The “describe your set” idea and several of these techniques are inspired by the open-source AI-DJ-Mixing-System (MIT licence). This is an independent browser implementation.</li>
         </ul>
       </details>
       <details className="mt-3 text-sm text-white/60">
@@ -420,6 +449,15 @@ export default function DJ() {
 
   const copilotPanel = (
     <>
+      <div className="mb-5">
+        <p className="text-[10px] font-semibold uppercase tracking-[0.26em] text-white/45">Describe your set</p>
+        <form className="mt-2 flex gap-2" onSubmit={(e) => { e.preventDefault(); buildFromPrompt() }}>
+          <input value={promptText} onChange={(e) => setPromptText(e.target.value)} placeholder="start with Kun Faya Kun, then something for a late drive"
+            className="min-w-0 flex-1 rounded-full border border-white/10 bg-black/30 px-4 py-2.5 text-sm text-white outline-none placeholder:text-white/30 focus:border-white/30" />
+          <button type="submit" className="rounded-full bg-[#ffc900] px-5 py-2.5 text-sm font-semibold text-black transition hover:-translate-y-0.5 active:scale-95">Build</button>
+        </form>
+        {promptMsg && <p className="mt-2 text-xs leading-relaxed text-white/50" role="status">{promptMsg}</p>}
+      </div>
       <div className="flex flex-wrap items-center gap-3">
         <button onClick={aiOn ? stopAI : startAI} className="rounded-full px-6 py-3 text-sm font-semibold text-black transition hover:-translate-y-0.5 active:scale-95" style={{ background: aiOn ? '#fca5a5' : '#ffc900' }}>{aiOn ? 'Stop the set' : 'Start the set'}</button>
         <button disabled={!aiOn || !next} onClick={() => dj.forceNow('auto')} className="rounded-full border border-white/20 px-5 py-3 text-sm font-semibold transition hover:bg-white/10 disabled:opacity-30">Blend now</button>

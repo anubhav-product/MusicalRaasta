@@ -42,7 +42,7 @@ export default function RoadIndex({ roadId }) {
               </motion.div>
             </div>
             <motion.div {...rise(reduced, 2)} className="relative mx-auto h-[26rem] w-full max-w-md sm:h-[34rem]">
-              <GodFigure src={road.id === 'for-fun' ? loud : within} alt={road.id === 'for-fun' ? 'A crowned god in black and gold holding a golden staff' : 'A marble bust with a galaxy for a face'} sun={road.id === 'for-fun'} className="h-full w-full" />
+              <GodFigure src={road.id === 'for-fun' ? loud : within} alt={road.id === 'for-fun' ? 'A crowned god in black and gold holding a golden staff' : 'A marble bust with a galaxy for a face'} className="h-full w-full" />
             </motion.div>
           </div>
         </div>

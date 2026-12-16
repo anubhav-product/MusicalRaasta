@@ -7,6 +7,10 @@ function bq(ctx, type, f, q = 1) { const n = ctx.createBiquadFilter(); n.type = 
 function an(ctx, n) { const a = ctx.createAnalyser(); a.fftSize = n; return a }
 const db = (x) => Math.pow(10, x / 20)
 
+/** Decoded audio + analysis for recently used tracks, so a repeat load is instant. */
+const CACHE = new Map()
+const CACHE_MAX = 16
+
 /** One turntable: source → trim → 3-band EQ → DJ filter → echo → channel fader → crossfader gain. */
 class Deck {
   constructor(ctx, out, name) {
@@ -67,10 +71,16 @@ class Deck {
     this.track = track
     this.buffer = null
     this.info = null
-    const res = await fetch(track.previewUrl)
-    const data = await res.arrayBuffer()
-    this.buffer = await this.ctx.decodeAudioData(data)
-    this.info = analyze(this.buffer)
+    const hit = CACHE.get(track.trackId)
+    if (hit && hit.ctx === this.ctx) { this.buffer = hit.buffer; this.info = hit.info; CACHE.delete(track.trackId); CACHE.set(track.trackId, hit) }
+    else {
+      const res = await fetch(track.previewUrl)
+      const data = await res.arrayBuffer()
+      this.buffer = await this.ctx.decodeAudioData(data)
+      this.info = analyze(this.buffer)
+      CACHE.set(track.trackId, { ctx: this.ctx, buffer: this.buffer, info: this.info })
+      if (CACHE.size > CACHE_MAX) CACHE.delete(CACHE.keys().next().value)
+    }
     this.cue = this.info.firstBeat
     // loudness-match every track to the same level so nothing jumps in volume on a swap
     this.trim.gain.value = clamp(0.2 / Math.max(this.info.rms, 0.02), 0.5, 2.2)
