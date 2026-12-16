@@ -117,7 +117,7 @@ export class AutoDJ {
     this.e.setCross(this.live)
     this.say('Starting the set', seed ? `Opening with ${seed.title}.` : 'Choosing an opener from the warm-up end of the library.')
     if (!d.track || d.track !== seed) await d.load(seed ?? this.pick(null, 0, 1)[0])
-    d.play(d.info.firstBeat)
+    d.play(d.info.hookStart ?? d.info.firstBeat)
     this.liveSince = this.e.ctx.currentTime
     this.played.add(d.track.trackId)
     this.timer = setInterval(() => this.tick(), 250)
@@ -234,17 +234,18 @@ export class AutoDJ {
       const target = ARC[(this.step + 1) % ARC.length]
       const picked = this.queue[0]
       const cands = picked ? [picked] : this.pick(cur.track, target, 8)
+      // Scout every candidate at once (fetch and decode run in parallel), then judge them from the
+      // analysis. Doing this one by one took longer than a short clip lasts and could leave silence.
+      const scouted = (await Promise.allSettled(cands.map((t) => this.e.analyze(t).then((en) => ({ t, info: en.info }))))).filter((r) => r.status === 'fulfilled').map((r) => r.value)
+      if (!scouted.length) throw new Error('none of the candidates could be loaded')
       let best = null
-      for (const t of cands) {
-        const idle = this.idleDeck
-        await idle.load(t)
-        const gap = tempoGap(cur.bpm, idle.info.bpm)
-        const e = energyOf(idle.info)
-        const clash = keyClash(cur.info?.key, idle.info.key)
-        const loud = Math.abs(Math.log((cur.info?.rms || 0.1) / Math.max(idle.info.rms, 0.01))) // very different loudness = a different mastering era
-        const score = gap * 14 + Math.abs(e - target) * 1.5 + clash * 1.4 + Math.min(loud, 1.2) * 0.5 + (idle.info.rms < 0.03 ? 2 : 0)
+      for (const { t, info } of scouted) {
+        const gap = tempoGap(cur.bpm, info.bpm)
+        const e = energyOf(info)
+        const clash = keyClash(cur.info?.key, info.key)
+        const loud = Math.abs(Math.log((cur.info?.rms || 0.1) / Math.max(info.rms, 0.01))) // very different loudness = a different mastering era
+        const score = gap * 14 + Math.abs(e - target) * 1.5 + clash * 1.4 + Math.min(loud, 1.2) * 0.5 + (info.rms < 0.03 ? 2 : 0)
         if (!best || score < best.score) best = { t, score, gap, e, clash }
-        if (gap < 0.03 && Math.abs(e - target) < 0.2 && clash <= 0.2) { best = { t, score, gap, e, clash }; break }
       }
       const idle = this.idleDeck
       if (idle.track !== best.t) await idle.load(best.t)
@@ -252,7 +253,7 @@ export class AutoDJ {
       this.next = { ...best, info: idle.info, curE: energyOf(cur.info), fromQueue: !!picked, locked }
       this.say(
         `${picked ? 'Your pick' : 'Next'}: ${best.t.title}`,
-        `${best.t.artist} · ${Math.round(idle.info.bpm)} BPM → ${locked ? `locked to ${Math.round(cur.bpm)} (pitch-safe)` : 'too far to lock without chipmunk-ing the vocals, so it will be blended by ear'}; key ${cur.info?.key?.camelot ?? '?'} → ${idle.info.key?.camelot ?? '?'} (${best.clash <= 0.2 ? 'harmonic match' : 'key change'}); energy ${(best.e * 100).toFixed(0)}% vs target ${(target * 100).toFixed(0)}%.`,
+        `${best.t.artist} · ${Math.round(idle.info.bpm)} BPM · hook at ${Math.floor(idle.info.hookStart / 60)}:${String(Math.floor(idle.info.hookStart % 60)).padStart(2, '0')} → ${locked ? `locked to ${Math.round(cur.bpm)} (pitch-safe)` : 'too far to lock without chipmunk-ing the vocals, so it will be blended by ear'}; key ${cur.info?.key?.camelot ?? '?'} → ${idle.info.key?.camelot ?? '?'} (${best.clash <= 0.2 ? 'harmonic match' : 'key change'}); energy ${(best.e * 100).toFixed(0)}% vs target ${(target * 100).toFixed(0)}%.`,
       )
     } catch (err) {
       this.say('Could not load a track', String(err?.message ?? err))
@@ -287,7 +288,28 @@ export class AutoDJ {
       if (this.cur && now - this.cur.t0 > this.cur.T + 6) { this.e.clearTasks(); this.finish(this.cur.out, this.cur.inn) }
       return
     }
-    if (!this.next) { if (!this.busy && Date.now() >= this.retryAt) this.prepare(); return }
+    if (!this.next) {
+      // The next track is not ready yet and this one is nearly out: hold on its last phrase
+      // (crossfaded) rather than let the music stop. The blend starts the moment the next is ready.
+      if (out.playing && !out.loop) {
+        const rem = (out.duration - out.position) / out.rate, w = out.phrases(8)
+        if (rem < 7 && rem > 1.2 && w.length) {
+          const pos = out.position
+          let k = w.findIndex((x) => x > pos + 0.4)
+          const idx = k < 0 ? w.length - 1 : k
+          const at = k < 0 ? now + 0.1 : now + Math.max(0.05, (w[idx] - pos) / out.rate)
+          out.hop(w[idx], 8, at); this.phrase = idx; this.loopsDone = 0; this.lastHopAt = at
+          this.say('Holding the groove', 'The next track is still being lined up, so I’m holding this phrase for a moment rather than letting the music stop.')
+        }
+      }
+      // already holding: keep re-joining the same phrase at each boundary (crossfaded) until the next is ready
+      if (out.playing && out.loop) {
+        const left = (out.loop.end - out.position) / out.rate
+        if (left < 0.4 && left > 0.03 && now > this.lastHopAt + 0.5) { const at = now + left; this.lastHopAt = at; out.hop(out.loop.start, 8, at) }
+      }
+      if (!this.busy && Date.now() >= this.retryAt) this.prepare()
+      return
+    }
 
     // The live track ran out (or never started): go straight to the next one.
     if (!out.playing) { this.transition('blend', 4); return }
@@ -384,51 +406,52 @@ export class AutoDJ {
 
     const ease = (k) => k * k * k * (k * (k * 6 - 15) + 10) // smootherstep: no kink at either end
     if (style === 'emotive') {
-      inn.setFilter(0.85); inn.setKill('low', true)
-      inn.play(inn.info.firstBeat, when)
+      inn.setFilter(0.85); inn.setDuck('low', true)
+      inn.play(inn.info.hookStart ?? inn.info.firstBeat, when)
       e.ramp(ms, (k) => {
         e.setCross(x(ease(k)))
         out.setEcho(clamp((k - 0.3) / 0.7, 0, 1) * 0.8)
         out.setFilter(0.5 - clamp((k - 0.45) / 0.55, 0, 1) * 0.25)
         inn.setFilter(0.85 - 0.35 * clamp(k / 0.7, 0, 1))
-        if (k > 0.55) { inn.setKill('low', false); out.setKill('low', true) }
+        if (k > 0.55) { inn.setDuck('low', false); out.setDuck('low', true) }
       }, { done: () => this.finish(out, inn) })
     } else if (style === 'club') {
-      inn.setKill('low', true)
-      inn.play(inn.info.firstBeat, when)
+      inn.setDuck('low', true)
+      inn.play(inn.info.hookStart ?? inn.info.firstBeat, when)
       e.ramp(ms, (k) => {
         e.setCross(x(ease(k)))
-        if (k >= 0.5) { inn.setKill('low', false); out.setKill('low', true) }
+        if (k >= 0.5) { inn.setDuck('low', false); out.setDuck('low', true) }
         out.setEq('high', -10 * k)
       }, { done: () => this.finish(out, inn) })
     } else if (style === 'drop') {
-      e.setCross(x(0)); inn.setKill('low', true)
-      inn.play(inn.info.firstBeat, when)
+      e.setCross(x(0)); inn.setDuck('low', true)
+      inn.play(inn.info.hookStart ?? inn.info.firstBeat, when)
       e.ramp(ms, (k) => {
         out.setFilter(0.5 + 0.45 * k)
         out.setEcho(0.25 + 0.6 * k)
-        if (k > 0.94) { e.setCross(x(1)); inn.setKill('low', false) }
+        if (k > 0.94) { e.setCross(x(1)); inn.setDuck('low', false) }
       }, { done: () => this.finish(out, inn) })
     } else if (style === 'echo') {
-      // out: echo tail + closing filter, quick fade; in: enters on the beat with its bass held back
-      inn.setKill('low', true); inn.setFilter(0.6)
-      inn.play(inn.info.firstBeat, when)
+      // out: echo tail + closing filter underneath; in: enters on the beat at near-full level with
+      // only a soft bass duck that lifts early, so the level never sags through the handoff
+      inn.setDuck('low', true); inn.setFilter(0.55)
+      inn.play(inn.info.hookStart ?? inn.info.firstBeat, when)
       e.ramp(ms, (k) => {
-        e.setCross(x(ease(clamp(k * 1.25, 0, 1))))
-        out.setEcho(clamp(k / 0.45, 0, 1) * 0.9)
-        out.setFilter(0.5 - 0.2 * k)
-        inn.setFilter(0.6 - 0.1 * clamp(k / 0.6, 0, 1))
-        if (k > 0.45) inn.setKill('low', false)
+        e.setCross(x(ease(clamp(k * 1.5, 0, 1))))
+        out.setEcho(clamp(k / 0.5, 0, 1) * 0.85)
+        out.setFilter(0.5 - 0.18 * k)
+        inn.setFilter(0.55 - 0.05 * clamp(k / 0.5, 0, 1))
+        if (k > 0.3) inn.setDuck('low', false)
       }, { done: () => this.finish(out, inn) })
     } else if (style === 'fade') {
-      inn.play(inn.info.firstBeat, when)
+      inn.play(inn.info.hookStart ?? inn.info.firstBeat, when)
       e.ramp(ms, (k) => {
         e.setCross(x(ease(k)))
         out.setFilter(0.5 - 0.3 * k)
         out.setEcho(0.5 * k)
       }, { done: () => this.finish(out, inn) })
     } else {
-      inn.play(inn.info.firstBeat, when)
+      inn.play(inn.info.hookStart ?? inn.info.firstBeat, when)
       e.ramp(ms, (k) => {
         e.setCross(x(ease(k)))
         out.setEq('mid', -8 * k); inn.setEq('mid', -8 * (1 - k))
@@ -438,8 +461,8 @@ export class AutoDJ {
 
   finish(out, inn) {
     out.loop = null; out.pause(); out.setFilter(0.5); out.setEcho(0)
-    ;['low', 'mid', 'high'].forEach((b) => { out.setKill(b, false); out.setEq(b, 0) })
-    inn.setFilter(0.5); inn.setKill('low', false)
+    ;['low', 'mid', 'high'].forEach((b) => { out.setKill(b, false); out.setDuck(b, false); out.setEq(b, 0) })
+    inn.setFilter(0.5); inn.setDuck('low', false)
     this.live = inn === this.e.decks[0] ? 0 : 1
     this.e.setCross(this.live)
     this.played.add(inn.track.trackId)

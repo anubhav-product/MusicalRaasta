@@ -76,7 +76,17 @@ export function analyze(buffer) {
     for (let i = Math.floor(t * sr); i < Math.floor((t + plen) * sr); i += 4) { e += ch[i] * ch[i]; n++ }
     phraseE.push(Math.sqrt(e / Math.max(1, n)))
   }
-  return { bpm: Math.round(best.bpm * 10) / 10, firstBeat, rms, peaks, duration: buffer.duration, key: detectKey(ch, sr), phraseE }
+  // The hook ("famous lines"): the fullest sustained phrase of the clip, which in a song is the
+  // chorus. A phrase counts together with the one after it so a single loud hit doesn't win, and
+  // the last phrase is ignored so there is always something left to play after the hook starts.
+  let hookIdx = 0, hookScore = -1
+  const usable = Math.max(1, phraseE.length - 1)
+  for (let k = 0; k < usable; k++) {
+    const sc = phraseE[k] + 0.7 * (phraseE[k + 1] ?? phraseE[k])
+    if (sc > hookScore) { hookScore = sc; hookIdx = k }
+  }
+  const hookStart = firstBeat + hookIdx * plen
+  return { bpm: Math.round(best.bpm * 10) / 10, firstBeat, rms, peaks, duration: buffer.duration, key: detectKey(ch, sr), phraseE, hookIdx, hookStart }
 }
 
 // Krumhansl–Schmuckler key profiles (major / minor), index 0 = tonic.

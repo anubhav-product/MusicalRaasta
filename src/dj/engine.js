@@ -11,6 +11,26 @@ const db = (x) => Math.pow(10, x / 20)
 const CACHE = new Map()
 const CACHE_MAX = 16
 
+/** Fetch + decode + analyse a track once; concurrent callers for the same track share one job. */
+const PENDING = new Map()
+async function getAnalyzed(ctx, track) {
+  const hit = CACHE.get(track.trackId)
+  if (hit && hit.ctx === ctx) { CACHE.delete(track.trackId); CACHE.set(track.trackId, hit); return hit }
+  const key = `${track.trackId}`
+  if (PENDING.has(key)) return PENDING.get(key)
+  const job = (async () => {
+    const res = await fetch(track.previewUrl)
+    const data = await res.arrayBuffer()
+    const buffer = await ctx.decodeAudioData(data)
+    const entry = { ctx, buffer, info: analyze(buffer) }
+    CACHE.set(track.trackId, entry)
+    if (CACHE.size > CACHE_MAX) CACHE.delete(CACHE.keys().next().value)
+    return entry
+  })().finally(() => PENDING.delete(key))
+  PENDING.set(key, job)
+  return job
+}
+
 /** One turntable: source → trim → 3-band EQ → DJ filter → echo → channel fader → crossfader gain. */
 class Deck {
   constructor(ctx, out, name) {
@@ -50,6 +70,7 @@ class Deck {
     this.fader.connect(this.xf).connect(out)
     this.eq = { low: 0, mid: 0, high: 0 }
     this.kill = { low: false, mid: false, high: false }
+    this.duck = { low: false, mid: false, high: false }
     this.filterPos = 0.5
   }
 
@@ -71,16 +92,8 @@ class Deck {
     this.track = track
     this.buffer = null
     this.info = null
-    const hit = CACHE.get(track.trackId)
-    if (hit && hit.ctx === this.ctx) { this.buffer = hit.buffer; this.info = hit.info; CACHE.delete(track.trackId); CACHE.set(track.trackId, hit) }
-    else {
-      const res = await fetch(track.previewUrl)
-      const data = await res.arrayBuffer()
-      this.buffer = await this.ctx.decodeAudioData(data)
-      this.info = analyze(this.buffer)
-      CACHE.set(track.trackId, { ctx: this.ctx, buffer: this.buffer, info: this.info })
-      if (CACHE.size > CACHE_MAX) CACHE.delete(CACHE.keys().next().value)
-    }
+    const entry = await getAnalyzed(this.ctx, track)
+    this.buffer = entry.buffer; this.info = entry.info
     this.cue = this.info.firstBeat
     // loudness-match every track to the same level so nothing jumps in volume on a swap
     this.trim.gain.value = clamp(0.2 / Math.max(this.info.rms, 0.02), 0.5, 2.2)
@@ -233,11 +246,13 @@ class Deck {
   nudge(sec) { if (this.playing) { this.offset += sec } else this.offset = clamp(this.offset + sec, 0, this.duration) ; if (this.playing) this.seek(this.position) }
 
   applyEq() {
-    const g = (band) => (this.kill[band] ? -48 : this.eq[band])
+    const g = (band) => (this.kill[band] ? -48 : this.duck[band] ? -15 : this.eq[band])
     glide(this.ctx, this.low.gain, g('low'), 0.18); glide(this.ctx, this.mid.gain, g('mid'), 0.18); glide(this.ctx, this.high.gain, g('high'), 0.18)
   }
   setEq(band, v) { this.eq[band] = v; this.applyEq() }
   setKill(band, on) { this.kill[band] = on; this.applyEq() }
+  /** A softer bass-swap (-15 dB) for the AI: keeps the level up while two basslines never fight. */
+  setDuck(band, on) { this.duck[band] = on; this.applyEq() }
 
   /** One knob: left of centre is a low-pass sweeping down, right is a high-pass sweeping up. */
   setFilter(pos) {
@@ -267,13 +282,20 @@ export class DJEngine {
     const L = this.limiter
     L.threshold.value = -8; L.knee.value = 6; L.ratio.value = 12; L.attack.value = 0.004; L.release.value = 0.2
     this.meter = an(this.ctx, 512)
-    this.master.connect(this.limiter).connect(this.meter).connect(this.ctx.destination)
+    // gentle "glue" leveller ahead of the limiter: two loud tracks overlapping in a blend get
+    // pulled back, and a thin moment gets no more than its own level, so blends don't surge or dip
+    const glue = this.ctx.createDynamicsCompressor()
+    glue.threshold.value = -20; glue.knee.value = 14; glue.ratio.value = 2.5; glue.attack.value = 0.02; glue.release.value = 0.25
+    this.master.connect(glue).connect(this.limiter).connect(this.meter).connect(this.ctx.destination)
     this.decks = [new Deck(this.ctx, this.master, 'A'), new Deck(this.ctx, this.master, 'B')]
     this.cross = 0.5
     this.tasks = []
     this.setCross(0.5)
     this._timer = setInterval(() => this._tick(performance.now()), 40)
   }
+
+  /** Load and analyse a track without putting it on a deck (used to scout candidates in parallel). */
+  analyze(track) { return getAnalyzed(this.ctx, track) }
 
   _tick = (now) => {
     this.tasks = this.tasks.filter((t) => {

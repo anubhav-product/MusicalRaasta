@@ -281,6 +281,7 @@ export default function DJ() {
     const e = new DJEngine()
     await e.resume()
     ai.current = new AutoDJ(e, LIBRARY, (ev) => setLog((l) => [ev, ...l].slice(0, 30)))
+    if (new URLSearchParams(location.search).has('debug')) window.__dj = { engine: e, ai: ai.current } // for audio QA only
     setEngine(e)
   }, [])
 
@@ -413,6 +414,7 @@ export default function DJ() {
         ) : <p className="mt-2 text-sm text-white/40">Starting…</p>}
         <p className="mt-3 text-[10px] uppercase tracking-[0.24em] text-white/45">Up next</p>
         <p className="mt-1 truncate text-sm text-white/70">{next ? `${next.t.title} · ${next.t.artist}` : 'The AI is choosing…'}</p>
+        {next && <p className="mt-1 text-xs text-white/40">Enters on its hook — the famous lines — at {Math.floor(next.info.hookStart / 60)}:{String(Math.floor(next.info.hookStart % 60)).padStart(2, '0')} of the clip</p>}
         {aiOn && next && dj.eta != null && !dj.transitioning && (
           <p className="mt-2 text-xs text-white/45">Blend in <b className="text-[#ffc900]">{Math.floor(dj.eta / 60)}:{String(Math.floor(dj.eta % 60)).padStart(2, '0')}</b> · {STYLES[dj.planStyle]?.label}{!next.locked ? ' · by ear (tempos too far to lock)' : ''}</p>
         )}
@@ -424,6 +426,7 @@ export default function DJ() {
       <details className="mt-5 text-sm text-white/60">
         <summary className="cursor-pointer text-[11px] uppercase tracking-[0.24em] text-white/45">How this DJ thinks</summary>
         <ul className="mt-3 list-disc space-y-1.5 pl-5 text-xs leading-relaxed text-white/50">
+          <li>Picks each song’s famous lines: it finds the fullest sustained phrase (the chorus) and brings every track in on its hook.</li>
           <li>Harmonic mixing: reads each track’s key and prefers neighbours on the Camelot wheel.</li>
           <li>Beat-matches only within ±3.5% so vocals never go chipmunk; otherwise it blends by ear with filter and echo.</li>
           <li>Phrase mixing: blends start on the beat, one bass at a time (bass-swap), with a limiter on the master.</li>
