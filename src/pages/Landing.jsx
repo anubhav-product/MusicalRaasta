@@ -206,6 +206,13 @@ function Threshold({ reduced, totals }) {
         ))}
       </motion.dl>
 
+      <Link
+        to="/dj"
+        className="absolute right-4 top-4 z-20 rounded-full border border-white/15 bg-black/40 px-4 py-2 text-[10px] uppercase tracking-[0.24em] text-white/80 backdrop-blur-md transition hover:bg-white/10 sm:right-8 sm:top-6"
+      >
+        ◉ DJ Studio · AI mix
+      </Link>
+
       {/* The first inch of road: a line that draws itself downward and keeps going. */}
       <motion.div
         initial={{ opacity: 0 }}

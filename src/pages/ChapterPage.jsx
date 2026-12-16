@@ -9,7 +9,7 @@ import MiniPlayer from '../components/MiniPlayer.jsx'
 import { usePlayer } from '../player/context.js'
 import ControlHint from '../components/ControlHint.jsx'
 import {
-  chapterImages, getChapter, getRoad, hindiFor, motionFor, nextStop, prevStop, typeFor,
+  chapterImages, chapterThumbs, getChapter, getRoad, hindiFor, motionFor, nextStop, prevStop, typeFor,
 } from '../lib/roads.js'
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion.js'
 
@@ -43,19 +43,26 @@ export default function ChapterPage({ roadId }) {
   const openQueue = useCallback(() => setQueueOpen(true), [])
   const closeQueue = useCallback(() => setQueueOpen(false), [])
 
-  // Images sit in the middle 80% of the scroll track, so stepping between them never
-  // lands on the title card or the outro.
+  // The slideshow runs on a timer, independent of scroll, so the stop keeps moving even
+  // while you sit and listen. Pausing is explicit; hidden tabs and reduced motion hold still.
+  const thumbs = useMemo(() => (chapter ? chapterThumbs(roadId, chapter.slug) : []), [roadId, chapter])
   const imageCount = images.length || 1
-  const imageIndex = Math.min(
-    imageCount - 1,
-    Math.max(0, Math.round(Math.min(1, Math.max(0, (progress - 0.1) / 0.8)) * (imageCount - 1))),
-  )
-  const goToImage = useCallback((i) => {
-    const clamped = Math.max(0, Math.min(imageCount - 1, i))
-    const within = imageCount > 1 ? clamped / (imageCount - 1) : 0
-    const target = (0.1 + within * 0.8) * (document.body.scrollHeight - window.innerHeight)
-    window.scrollTo({ top: target, behavior: reduced ? 'auto' : 'smooth' })
-  }, [imageCount, reduced])
+  const interval = mode === 'cut' ? 3800 : 7000
+  const [slide, setSlide] = useState(0)
+  const [auto, setAuto] = useState(true)
+  const playing = auto && !reduced && imageCount > 1
+
+  useEffect(() => { setSlide(0) }, [roadId, chapter?.slug])
+  useEffect(() => {
+    if (!playing) return
+    const id = setTimeout(() => {
+      if (!document.hidden) setSlide((i) => (i + 1) % imageCount)
+    }, interval)
+    return () => clearTimeout(id)
+  }, [playing, slide, interval, imageCount])
+
+  const goToImage = useCallback((i) => setSlide(((i % imageCount) + imageCount) % imageCount), [imageCount])
+  const imageIndex = slide
 
   // Standard music-player keys. The imagery is stepped with the on-screen chevrons, so
   // the arrows can do what they do in every other player.
@@ -74,8 +81,8 @@ export default function ChapterPage({ roadId }) {
         case ' ': e.preventDefault(); toggle(); break
         case 'n': playNext(); break
         case 'p': playPrev(); break
-        case ']': goToImage(imageIndex + 1); break
-        case '[': goToImage(imageIndex - 1); break
+        case ']': case '.': goToImage(imageIndex + 1); break
+        case '[': case ',': goToImage(imageIndex - 1); break
         default: break
       }
     }
@@ -95,7 +102,7 @@ export default function ChapterPage({ roadId }) {
   // stage hand off in sequence and never share it: each one leaves along -Y as the next
   // arrives from +Y, and their opacity bands are disjoint, so they cross in time without
   // ever crossing in space.
-  const band = (a, b) => Math.max(0, Math.min(1, (progress - a) / (b - a)))
+  const band = (a, b) => { const t = Math.max(0, Math.min(1, (progress - a) / (b - a))); return t * t * (3 - 2 * t) }
   const titleGone = band(0.04, 0.11)
   const heroIn = band(0.13, 0.22)
   const heroGone = band(0.8, 0.87)
@@ -110,7 +117,7 @@ export default function ChapterPage({ roadId }) {
 
   return (
     <>
-      <ChapterBackdrop images={images} palette={palette} mode={mode} onProgress={setProgress}>
+      <ChapterBackdrop images={images} palette={palette} mode={mode} slide={slide} onProgress={setProgress}>
         {/* top bar */}
         <div className="pointer-events-none absolute inset-x-0 top-0 flex items-start justify-between gap-4 px-4 py-4 sm:px-8">
           <Link
@@ -140,7 +147,8 @@ export default function ChapterPage({ roadId }) {
             visibility: title.opacity < 0.02 ? 'hidden' : 'visible',
           }}
         >
-          <div className="max-w-3xl text-center">
+          <div className="relative max-w-3xl text-center">
+            <div aria-hidden className="text-scrim pointer-events-none absolute -inset-x-24 -inset-y-20 -z-10" />
             <motion.p
               initial={reduced ? { opacity: 0 } : { opacity: 0, y: 10 }}
               animate={{ opacity: 1, y: 0 }}
@@ -278,7 +286,7 @@ export default function ChapterPage({ roadId }) {
 
         {/* how this page works */}
         <AnimatePresence>
-          {!queueOpen && progress > 0.06 && progress < 0.94 && (
+          {!queueOpen && (
             <motion.div
               initial={{ opacity: 0, y: 8 }}
               animate={{ opacity: 1, y: 0 }}
@@ -287,10 +295,15 @@ export default function ChapterPage({ roadId }) {
             >
               <ControlHint
                 accent={accent}
-                imageIndex={imageIndex}
-                imageCount={imageCount}
+                thumbs={thumbs}
+                index={imageIndex}
+                count={imageCount}
+                playing={playing}
+                interval={interval}
+                onSelect={goToImage}
                 onPrev={() => goToImage(imageIndex - 1)}
                 onNext={() => goToImage(imageIndex + 1)}
+                onTogglePlay={() => setAuto((a) => !a)}
               />
             </motion.div>
           )}

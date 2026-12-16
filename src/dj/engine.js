@@ -1,0 +1,250 @@
+import { analyze } from './analyze.js'
+
+const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
+function bq(ctx, type, f, q = 1) { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = q; return n }
+function an(ctx, n) { const a = ctx.createAnalyser(); a.fftSize = n; return a }
+const db = (x) => Math.pow(10, x / 20)
+
+/** One turntable: source → trim → 3-band EQ → DJ filter → echo → channel fader → crossfader gain. */
+class Deck {
+  constructor(ctx, out, name) {
+    this.ctx = ctx
+    this.name = name
+    this.track = null
+    this.info = null
+    this.buffer = null
+    this.rate = 1
+    this.offset = 0 // position (s) when paused / when started
+    this.startedAt = 0
+    this.playing = false
+    this.loop = null // {start, end}
+    this.cue = 0
+
+    this.trim = ctx.createGain()
+    this.low = bq(ctx, 'lowshelf', 200)
+    this.mid = bq(ctx, 'peaking', 1200, 0.7)
+    this.high = bq(ctx, 'highshelf', 4500)
+    this.filter = bq(ctx, 'allpass', 1000, 0.8)
+    this.fader = ctx.createGain()
+    this.xf = ctx.createGain()
+    this.analyser = an(ctx, 256)
+
+    // Echo send (tempo-synced delay with feedback), returned before the fader.
+    this.delay = ctx.createDelay(2)
+    this.fb = ctx.createGain(); this.fb.gain.value = 0.45
+    this.wet = ctx.createGain(); this.wet.gain.value = 0
+    this.delay.connect(this.fb).connect(this.delay)
+    this.delay.connect(this.wet)
+
+    this.trim.connect(this.low).connect(this.mid).connect(this.high).connect(this.filter)
+    this.filter.connect(this.fader)
+    this.filter.connect(this.delay)
+    this.wet.connect(this.fader)
+    this.fader.connect(this.analyser)
+    this.fader.connect(this.xf).connect(out)
+    this.eq = { low: 0, mid: 0, high: 0 }
+    this.kill = { low: false, mid: false, high: false }
+    this.filterPos = 0.5
+  }
+
+  get bpm() { return this.info ? this.info.bpm * this.rate : 0 }
+  get duration() { return this.buffer?.duration ?? 0 }
+  get position() {
+    if (!this.buffer) return 0
+    if (!this.playing) return this.offset
+    let p = this.offset + Math.max(0, this.ctx.currentTime - this.startedAt) * this.rate
+    if (this.loop && p >= this.loop.end) {
+      const len = this.loop.end - this.loop.start
+      p = this.loop.start + ((p - this.loop.start) % len)
+    }
+    return Math.min(p, this.duration)
+  }
+
+  async load(track) {
+    this.stop()
+    this.track = track
+    this.buffer = null
+    this.info = null
+    const res = await fetch(track.previewUrl)
+    const data = await res.arrayBuffer()
+    this.buffer = await this.ctx.decodeAudioData(data)
+    this.info = analyze(this.buffer)
+    this.cue = this.info.firstBeat
+    this.offset = this.cue
+    this.loop = null
+    this.rate = 1
+    this.setDelayTime()
+    return this.info
+  }
+
+  setDelayTime() {
+    if (this.bpm) this.delay.delayTime.value = clamp((60 / this.bpm) * 0.75, 0.05, 1.9) // dotted eighth
+  }
+
+  play(from, when) {
+    if (!this.buffer || this.playing) return
+    if (from != null) this.offset = from
+    if (this.offset >= this.duration - 0.05) this.offset = this.cue
+    const src = this.ctx.createBufferSource()
+    src.buffer = this.buffer
+    src.playbackRate.value = this.rate
+    src.loop = !!this.loop
+    if (this.loop) { src.loopStart = this.loop.start; src.loopEnd = this.loop.end }
+    src.connect(this.trim)
+    src.onended = () => {
+      if (this.src === src && this.playing && this.position >= this.duration - 0.1) {
+        this.playing = false; this.offset = this.duration
+      }
+    }
+    const at = when != null ? Math.max(when, this.ctx.currentTime) : this.ctx.currentTime
+    src.start(at, this.offset)
+    this.src = src
+    this.startedAt = at
+    this.playing = true
+  }
+
+  pause() {
+    if (!this.playing) return
+    this.offset = this.position
+    this.playing = false
+    try { this.src.onended = null; this.src.stop() } catch { /* already stopped */ }
+  }
+  stop() { this.pause(); this.offset = this.cue }
+
+  seek(t) {
+    const was = this.playing
+    if (was) this.pause()
+    this.offset = clamp(t, 0, this.duration)
+    if (was) this.play()
+  }
+
+  /** Cue: jump back to the cue point and hold there (CDJ-style). */
+  cuePress() { const was = this.playing; this.pause(); this.offset = this.cue; if (was) this.play() }
+  setCue() { this.cue = this.position }
+
+  setRate(r) {
+    r = clamp(r, 0.84, 1.16)
+    if (this.playing) { this.offset = this.position; this.startedAt = this.ctx.currentTime }
+    this.rate = r
+    if (this.src) this.src.playbackRate.value = r
+    this.setDelayTime()
+  }
+
+  /** Match this deck's tempo to a target BPM, folding half/double time into range. */
+  syncTo(targetBpm) {
+    if (!this.info) return
+    let bestR = 1, bestErr = Infinity
+    for (const m of [0.5, 1, 2]) {
+      const r = targetBpm / (this.info.bpm * m)
+      const err = Math.abs(Math.log(clamp(r, 0.84, 1.16)) - Math.log(r))
+      const dist = Math.abs(Math.log(r))
+      if (err < 1e-6 && dist < bestErr) { bestErr = dist; bestR = r }
+    }
+    this.setRate(bestErr === Infinity ? clamp(targetBpm / this.info.bpm, 0.84, 1.16) : bestR)
+  }
+
+  beatLen() { return this.info ? 60 / this.info.bpm : 0.5 } // in clip time
+
+  /** Loop N beats starting at the next beat boundary; calling again releases it. */
+  toggleLoop(beats) {
+    if (!this.info) return
+    if (this.loop) { this.releaseLoop(); return }
+    const bl = this.beatLen()
+    const pos = this.position
+    const start = this.info.firstBeat + Math.round((pos - this.info.firstBeat) / bl) * bl
+    const s = clamp(start, 0, this.duration - bl * beats)
+    this.loopBeats = beats
+    const was = this.playing
+    if (was) { this.offset = this.position; this.pause() }
+    this.loop = { start: s, end: s + bl * beats }
+    if (was) { this.offset = s; this.play() }
+  }
+  releaseLoop() {
+    const pos = this.position
+    const was = this.playing
+    if (was) this.pause()
+    this.loop = null
+    this.offset = pos
+    if (was) this.play()
+  }
+
+  nudge(sec) { if (this.playing) { this.offset += sec } else this.offset = clamp(this.offset + sec, 0, this.duration) ; if (this.playing) this.seek(this.position) }
+
+  applyEq() {
+    const g = (band) => (this.kill[band] ? -48 : this.eq[band])
+    this.low.gain.value = g('low'); this.mid.gain.value = g('mid'); this.high.gain.value = g('high')
+  }
+  setEq(band, v) { this.eq[band] = v; this.applyEq() }
+  setKill(band, on) { this.kill[band] = on; this.applyEq() }
+
+  /** One knob: left of centre is a low-pass sweeping down, right is a high-pass sweeping up. */
+  setFilter(pos) {
+    this.filterPos = pos
+    const f = this.filter
+    if (Math.abs(pos - 0.5) < 0.03) { f.type = 'allpass'; return }
+    if (pos < 0.5) { f.type = 'lowpass'; f.frequency.value = 80 * Math.pow(250, pos * 2) ; f.Q.value = 1.2 }
+    else { f.type = 'highpass'; f.frequency.value = 20 * Math.pow(250, (pos - 0.5) * 2); f.Q.value = 1.2 }
+  }
+  setEcho(v) { this.echo = v; this.wet.gain.value = v * 0.9; this.fb.gain.value = 0.25 + v * 0.45 }
+  setFader(v) { this.fader.gain.value = v }
+  setTrim(v) { this.trim.gain.value = v }
+}
+
+/**
+ * Two decks, a crossfader and a master chain, plus a tiny task runner (`ramp`) that
+ * drives parameter moves frame by frame so AutoMix and the UI share one source of truth.
+ */
+export class DJEngine {
+  constructor() {
+    const Ctx = window.AudioContext || window.webkitAudioContext
+    this.ctx = new Ctx()
+    this.master = this.ctx.createGain()
+    this.limiter = this.ctx.createDynamicsCompressor()
+    const L = this.limiter
+    L.threshold.value = -8; L.knee.value = 6; L.ratio.value = 12; L.attack.value = 0.004; L.release.value = 0.2
+    this.meter = an(this.ctx, 512)
+    this.master.connect(this.limiter).connect(this.meter).connect(this.ctx.destination)
+    this.decks = [new Deck(this.ctx, this.master, 'A'), new Deck(this.ctx, this.master, 'B')]
+    this.cross = 0.5
+    this.tasks = []
+    this.setCross(0.5)
+    this._raf = requestAnimationFrame(this._tick)
+  }
+
+  _tick = (now) => {
+    this.tasks = this.tasks.filter((t) => {
+      const k = clamp((now - t.t0) / t.ms, 0, 1)
+      t.fn(t.ease ? t.ease(k) : k, k)
+      if (k >= 1) t.done?.()
+      return k < 1
+    })
+    this._raf = requestAnimationFrame(this._tick)
+  }
+  /** Run fn(easedProgress) every frame for `ms`. */
+  ramp(ms, fn, { ease, done } = {}) { this.tasks.push({ t0: performance.now(), ms, fn, ease, done }) }
+  clearTasks() { this.tasks = [] }
+
+  /** Equal-power crossfade: constant perceived loudness across the whole travel. */
+  setCross(x) {
+    this.cross = clamp(x, 0, 1)
+    this.decks[0].xf.gain.value = Math.cos(this.cross * Math.PI / 2)
+    this.decks[1].xf.gain.value = Math.cos((1 - this.cross) * Math.PI / 2)
+  }
+  setMaster(v) { this.master.gain.value = v }
+  async resume() { if (this.ctx.state !== 'running') await this.ctx.resume() }
+
+  level() {
+    const a = new Uint8Array(this.meter.fftSize)
+    this.meter.getByteTimeDomainData(a)
+    let m = 0
+    for (const v of a) m = Math.max(m, Math.abs(v - 128))
+    return m / 128
+  }
+  destroy() {
+    cancelAnimationFrame(this._raf)
+    this.decks.forEach((d) => d.pause())
+    this.ctx.close()
+  }
+}
+
+export { db, clamp }

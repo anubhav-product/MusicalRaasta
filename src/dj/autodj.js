@@ -1,0 +1,240 @@
+import { clamp } from './engine.js'
+
+/**
+ * AutoMix — the "AI DJ".
+ *
+ * This is a rule-based mixing brain, not a language model and not something trained on
+ * recordings of any DJ. It encodes mixing practices that top DJs have described publicly
+ * and that are the standard craft of the trade, and it makes those decisions by actually
+ * measuring the two tracks (tempo, phase, loudness) in your browser:
+ *
+ *   • Pick by tempo + energy, not by genre. Stay within a few percent of the current BPM
+ *     (or half/double time) and follow an energy arc: warm-up → build → peak → release.
+ *   • Mix on the beat grid. The incoming track is started on the outgoing track's next
+ *     beat with its tempo matched, so drums lock instead of flamming.
+ *   • Never let two basslines fight. Bass-swap: one low end at a time.
+ *   • Use the transition the moment calls for — a long emotional bloom, a club blend, or
+ *     a build-and-drop — rather than one crossfade for everything.
+ */
+export const STYLES = {
+  emotive: {
+    label: 'Emotive bloom',
+    inspired: 'Fred again.. — long, vocal-led layering; echo tails; a filter that opens on the incoming hook',
+    beats: 16,
+  },
+  club: {
+    label: 'Club blend',
+    inspired: 'House/techno blending — phrase-matched, bass-swap at the midpoint, EQ doing the work',
+    beats: 12,
+  },
+  drop: {
+    label: 'Build & drop',
+    inspired: 'Festival-style tension — high-pass the outgoing track, echo it out, hit the new one on the downbeat',
+    beats: 8,
+  },
+  blend: {
+    label: 'Smooth blend',
+    inspired: 'Open-format blending — tempo-matched equal-power crossfade with a mid carve',
+    beats: 8,
+  },
+}
+
+const ARC = [0.35, 0.5, 0.65, 0.8, 0.92, 0.8, 0.55]
+
+export function energyOf(info) {
+  if (!info) return 0.5
+  const tempo = clamp((info.bpm - 70) / 80, 0, 1)
+  const loud = clamp(info.rms / 0.22, 0, 1)
+  return tempo * 0.5 + loud * 0.5
+}
+
+function tempoGap(a, b) {
+  let best = Infinity
+  for (const m of [0.5, 1, 2]) best = Math.min(best, Math.abs(b * m - a) / a)
+  return best
+}
+
+export class AutoDJ {
+  constructor(engine, library, onEvent) {
+    this.e = engine
+    this.lib = library
+    this.log = onEvent
+    this.live = 0
+    this.step = 0
+    this.on = false
+    this.busy = false
+    this.style = 'auto'
+    this.played = new Set()
+    this.next = null
+  }
+
+  get liveDeck() { return this.e.decks[this.live] }
+  get idleDeck() { return this.e.decks[1 - this.live] }
+
+  async start(style = 'auto', seed) {
+    await this.e.resume()
+    this.style = style
+    this.on = true
+    this.step = 0
+    this.played.clear()
+    const d = this.e.decks[this.live]
+    this.e.setCross(this.live)
+    this.say('Starting the set', seed ? `Opening with ${seed.title}.` : 'Choosing an opener from the warm-up end of the library.')
+    if (!d.track || d.track !== seed) await d.load(seed ?? this.pick(null, 0, 1)[0])
+    d.play(d.info.firstBeat)
+    this.played.add(d.track.trackId)
+    this.timer = setInterval(() => this.tick(), 250)
+    this.prepare()
+  }
+
+  stop() {
+    this.on = false
+    clearInterval(this.timer)
+    this.e.clearTasks()
+  }
+
+  say(title, detail) { this.log?.({ title, detail, t: Date.now() }) }
+
+  pick(cur, target, n = 6) {
+    const pool = this.lib.filter((t) => !this.played.has(t.trackId))
+    const scored = pool.map((t) => {
+      let s = Math.random() * 0.35 // a human has taste; ties shouldn't be deterministic
+      if (cur) {
+        if (t.artist === cur.artist) s += 3
+        if (t.roadId !== cur.roadId) s += 0.25 // gentle pull to stay in one world
+        if (t.chapterSlug === cur.chapterSlug) s -= 0.2
+      }
+      s += Math.abs((t.moodEnergy ?? 0.5) - target) * 1.2
+      return { t, s }
+    })
+    return scored.sort((a, b) => a.s - b.s).slice(0, n).map((x) => x.t)
+  }
+
+  /** Load the best next track onto the idle deck, measured rather than guessed. */
+  async prepare() {
+    if (this.busy || !this.on) return
+    this.busy = true
+    try {
+      const cur = this.liveDeck
+      const target = ARC[(this.step + 1) % ARC.length]
+      const cands = this.pick(cur.track, target, 3)
+      let best = null
+      for (const t of cands) {
+        const idle = this.idleDeck
+        await idle.load(t)
+        const gap = tempoGap(cur.bpm, idle.info.bpm)
+        const e = energyOf(idle.info)
+        const score = gap * 6 + Math.abs(e - target) * 1.5
+        if (!best || score < best.score) best = { t, score, gap, e }
+        if (gap < 0.05 && Math.abs(e - target) < 0.18) { best = { t, score, gap, e }; break }
+      }
+      const idle = this.idleDeck
+      if (idle.track !== best.t) await idle.load(best.t)
+      idle.syncTo(cur.bpm)
+      this.next = { ...best, info: idle.info, curE: energyOf(cur.info) }
+      this.say(
+        `Next: ${best.t.title}`,
+        `${best.t.artist} · ${Math.round(idle.info.bpm)} BPM → matched to ${Math.round(cur.bpm)}; energy ${(best.e * 100).toFixed(0)}% vs target ${(target * 100).toFixed(0)}%.`,
+      )
+    } catch (err) {
+      this.say('Could not load a track', String(err?.message ?? err))
+      this.next = null
+    } finally { this.busy = false }
+  }
+
+  chooseStyle(n) {
+    if (this.style !== 'auto') return this.style
+    const rise = n.e - n.curE
+    if (rise > 0.18) return 'drop'
+    if (n.curE > 0.65 && n.e > 0.65) return 'club'
+    if (n.curE < 0.5 && n.e < 0.55) return 'emotive'
+    return 'blend'
+  }
+
+  tick() {
+    if (!this.on || this.transitioning) return
+    const out = this.liveDeck
+    if (!out.playing) return
+    if (!this.next) { this.prepare(); return }
+    const style = this.chooseStyle(this.next)
+    const spec = STYLES[style]
+    const beatSec = 60 / out.bpm
+    const T = clamp(spec.beats * beatSec, 4, 11)
+    const remaining = (out.duration - out.position) / out.rate
+    if (remaining <= T + 1.2) this.transition(style, T)
+  }
+
+  transition(style, T) {
+    const e = this.e
+    const out = this.liveDeck
+    const inn = this.idleDeck
+    const n = this.next
+    this.transitioning = true
+    this.next = null
+
+    // Lock the grids: start the incoming track on the outgoing track's next beat.
+    const bl = out.beatLen()
+    const pos = out.position
+    const toBeat = (Math.ceil((pos - out.info.firstBeat) / bl) * bl + out.info.firstBeat - pos) / out.rate
+    const lead = style === 'drop' ? Math.max(0.5, T - 0.3) : 0.12
+    let when = e.ctx.currentTime + lead + toBeat
+    if (style === 'drop') { // land on a beat near the end of the build
+      const beatReal = bl / out.rate
+      when = e.ctx.currentTime + toBeat + Math.floor((T - toBeat) / beatReal) * beatReal
+    }
+    inn.syncTo(out.bpm)
+    inn.setFader(1); inn.setEq('low', 0); inn.setEq('mid', 0); inn.setEq('high', 0)
+    const from = this.live
+    const x = (k) => (from === 0 ? k : 1 - k)
+    const ms = T * 1000
+
+    this.say(`${STYLES[style].label}`, `${STYLES[style].inspired}. ${Math.round(T)}s across ${Math.round(out.bpm)} BPM.`)
+
+    const ease = (k) => k * k * (3 - 2 * k)
+    if (style === 'emotive') {
+      inn.setFilter(0.85); inn.setKill('low', true)
+      inn.play(inn.info.firstBeat, when)
+      e.ramp(ms, (k) => {
+        e.setCross(x(ease(k)))
+        out.setEcho(clamp((k - 0.3) / 0.7, 0, 1) * 0.8)
+        out.setFilter(0.5 - clamp((k - 0.45) / 0.55, 0, 1) * 0.25)
+        inn.setFilter(0.85 - 0.35 * clamp(k / 0.7, 0, 1))
+        if (k > 0.55) { inn.setKill('low', false); out.setKill('low', true) }
+      }, { done: () => this.finish(out, inn) })
+    } else if (style === 'club') {
+      inn.setKill('low', true)
+      inn.play(inn.info.firstBeat, when)
+      e.ramp(ms, (k) => {
+        e.setCross(x(ease(k)))
+        if (k >= 0.5) { inn.setKill('low', false); out.setKill('low', true) }
+        out.setEq('high', -10 * k)
+      }, { done: () => this.finish(out, inn) })
+    } else if (style === 'drop') {
+      e.setCross(x(0)); inn.setKill('low', true)
+      inn.play(inn.info.firstBeat, when)
+      e.ramp(ms, (k) => {
+        out.setFilter(0.5 + 0.45 * k)
+        out.setEcho(0.25 + 0.6 * k)
+        if (k > 0.94) { e.setCross(x(1)); inn.setKill('low', false) }
+      }, { done: () => this.finish(out, inn) })
+    } else {
+      inn.play(inn.info.firstBeat, when)
+      e.ramp(ms, (k) => {
+        e.setCross(x(ease(k)))
+        out.setEq('mid', -8 * k); inn.setEq('mid', -8 * (1 - k))
+      }, { done: () => this.finish(out, inn) })
+    }
+  }
+
+  finish(out, inn) {
+    out.pause(); out.setFilter(0.5); out.setEcho(0)
+    ;['low', 'mid', 'high'].forEach((b) => { out.setKill(b, false); out.setEq(b, 0) })
+    inn.setFilter(0.5); inn.setKill('low', false)
+    this.live = inn === this.e.decks[0] ? 0 : 1
+    this.e.setCross(this.live)
+    this.played.add(inn.track.trackId)
+    this.step++
+    this.transitioning = false
+    this.prepare()
+  }
+}

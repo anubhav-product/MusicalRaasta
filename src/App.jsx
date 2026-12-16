@@ -1,4 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
+import SmoothScroll from './components/SmoothScroll.jsx'
+import DJ from './pages/DJ.jsx'
 import GrainOverlay from './components/GrainOverlay.jsx'
 import { PlayerProvider } from './player/PlayerProvider.jsx'
 import JourneyShell from './components/JourneyShell.jsx'
@@ -22,6 +24,7 @@ export default function App() {
     <BrowserRouter basename={BASENAME}>
       <PlayerProvider>
       <GrainOverlay />
+      <SmoothScroll />
       <Routes>
         <Route element={<JourneyShell />}>
           <Route path="/" element={<Landing />} />
@@ -33,6 +36,8 @@ export default function App() {
           <Route path="/for-fun" element={<RoadIndex roadId="for-fun" />} />
           <Route path="/for-fun/end" element={<EndPage roadId="for-fun" />} />
           <Route path="/for-fun/:chapterSlug" element={<ChapterPage roadId="for-fun" />} />
+
+          <Route path="/dj" element={<DJ />} />
 
           <Route path="*" element={<Navigate to="/" replace />} />
         </Route>

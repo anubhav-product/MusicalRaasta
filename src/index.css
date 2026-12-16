@@ -202,3 +202,25 @@ html.road-snap {
 .skip-link:focus {
   transform: translateY(0);
 }
+
+/* ---------------------------------------------------------------------------
+   Chapter slideshow. The live frame pushes in slowly (alternating direction per
+   frame so consecutive shots never move the same way); frames at rest sit at the
+   start pose so a fade-in never begins mid-move.
+   --------------------------------------------------------------------------- */
+@keyframes kb-in-a { from { transform: scale(1.02) translate3d(-1.2%, 0.6%, 0); } to { transform: scale(1.12) translate3d(1.2%, -0.6%, 0); } }
+@keyframes kb-in-b { from { transform: scale(1.12) translate3d(1%, -0.8%, 0); } to { transform: scale(1.02) translate3d(-1%, 0.8%, 0); } }
+@keyframes kb-punch { from { transform: scale(1.1); } to { transform: scale(1.02); } }
+.kb-in-a { animation: kb-in-a 14s ease-out both; }
+.kb-in-b { animation: kb-in-b 14s ease-out both; }
+.kb-punch { animation: kb-punch 0.35s cubic-bezier(0.16, 1, 0.3, 1) both; }
+.kb-rest { transform: scale(1.02); }
+.kb-in-a, .kb-in-b, .kb-rest { will-change: transform; }
+
+@keyframes slide-timer { from { transform: scaleX(0); } to { transform: scaleX(1); } }
+.slide-timer { animation-name: slide-timer; animation-timing-function: linear; animation-fill-mode: both; }
+
+/* Soft pool of shade behind running text, so copy stays readable over any photograph. */
+.text-scrim {
+  background: radial-gradient(ellipse 60% 55% at 50% 50%, rgba(5, 4, 8, 0.62), rgba(5, 4, 8, 0) 72%);
+}
