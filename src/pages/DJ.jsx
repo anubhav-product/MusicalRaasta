@@ -265,7 +265,7 @@ export default function DJ() {
   const [error, setError] = useState('')
   const [mode, setMode] = useState('master')
   const [style, setStyle] = useState('auto')
-  const [setLen, setSetLen] = useState(120)
+  const [setLen, setSetLen] = useState(0)
   const [vibe, setVibe] = useState([]) // chapter slugs; empty = all night
   const [promptText, setPromptText] = useState('')
   const [promptMsg, setPromptMsg] = useState('')
@@ -370,7 +370,7 @@ export default function DJ() {
             a non-stop night; plan it with <b className="text-white">Athena</b> as co-pilot; or take both decks like <b className="text-white">Hermes</b>.
           </p>
           <button onClick={power} className="mt-9 rounded-full bg-[#ffc900] px-8 py-3.5 text-sm font-semibold text-black transition hover:-translate-y-0.5 active:scale-95">Enter the booth — start the AI set →</button>
-          <p className="mt-4 text-xs text-white/40">Best with headphones. Songs are 30-second previews, so the AI loops and roams each hook to keep the night moving.</p>
+          <p className="mt-4 text-xs text-white/40">Best with headphones. Songs are 30-second previews, so the AI plays each one through and blends to the next.</p>
         </div>
         <Stage live={false} level={0} status="Booth is off" />
       </main>
@@ -442,7 +442,7 @@ export default function DJ() {
         </div>
         <p className="mt-4 text-[10px] uppercase tracking-[0.24em] text-white/45">Time per track</p>
         <div className="mt-2 flex flex-wrap gap-2">
-          {[[60, '1 min'], [120, '2 min'], [180, '3 min'], [240, '4 min']].map(([v, l]) => <button key={v} onClick={() => setSetLen(v)} className={pill(setLen === v)}>{l}</button>)}
+          {[[0, 'Natural'], [60, '1 min'], [120, '2 min'], [180, '3 min'], [240, '4 min']].map(([v, l]) => <button key={v} onClick={() => setSetLen(v)} className={pill(setLen === v)}>{l}</button>)}
         </div>
       </details>
     </>
@@ -480,7 +480,7 @@ export default function DJ() {
       </div>
       <p className="mt-5 text-[10px] uppercase tracking-[0.24em] text-white/45">Time per track</p>
       <div className="mt-2 flex flex-wrap gap-2">
-        {[[60, '1 min'], [120, '2 min'], [180, '3 min'], [240, '4 min']].map(([v, l]) => <button key={v} onClick={() => setSetLen(v)} className={pill(setLen === v)}>{l}</button>)}
+        {[[0, 'Natural'], [60, '1 min'], [120, '2 min'], [180, '3 min'], [240, '4 min']].map(([v, l]) => <button key={v} onClick={() => setSetLen(v)} className={pill(setLen === v)}>{l}</button>)}
       </div>
     </>
   )

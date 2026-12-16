@@ -104,13 +104,16 @@ class Deck {
     src.playbackRate.value = this.rate
     src.loop = !!this.loop
     if (this.loop) { src.loopStart = this.loop.start; src.loopEnd = this.loop.end }
-    src.connect(this.trim)
+    const sg = this.ctx.createGain()
+    src.connect(sg).connect(this.trim)
+    this.sg = sg
     src.onended = () => {
       if (this.src === src && this.playing && this.position >= this.duration - 0.1) {
         this.playing = false; this.offset = this.duration
       }
     }
     const at = when != null ? Math.max(when, this.ctx.currentTime) : this.ctx.currentTime
+    sg.gain.setValueAtTime(0, at); sg.gain.linearRampToValueAtTime(1, at + 0.012) // no start click
     src.start(at, this.offset)
     this.src = src
     this.startedAt = at
@@ -189,12 +192,20 @@ class Deck {
     const src = this.ctx.createBufferSource()
     src.buffer = this.buffer
     src.playbackRate.value = this.rate
-    src.loop = true; src.loopStart = start; src.loopEnd = start + len
-    src.connect(this.trim)
-    const old = this.src
-    if (old) { old.onended = null; try { old.stop(at) } catch { /* ended */ } }
+    // No native looping: every pass is its own source, joined to the last by a 15 ms
+    // crossfade, so a loop point can never click even when it lands mid-waveform.
+    const g = this.ctx.createGain()
+    src.connect(g).connect(this.trim)
+    const FADE = 0.015
+    const old = this.src, oldG = this.sg
+    if (old) {
+      old.onended = null
+      if (oldG) { oldG.gain.setValueAtTime(1, at); oldG.gain.linearRampToValueAtTime(0, at + FADE) }
+      try { old.stop(at + FADE + 0.01) } catch { /* ended */ }
+    }
+    g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(1, at + FADE)
     src.start(at, start)
-    this.src = src
+    this.src = src; this.sg = g
     this.offset = start
     this.startedAt = at
     this.loop = { start, end: start + len }

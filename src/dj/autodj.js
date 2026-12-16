@@ -38,6 +38,11 @@ export const STYLES = {
     inspired: 'Radio-style fade — the old track sinks under a closing filter while the new one rises',
     beats: 16,
   },
+  echo: {
+    label: 'Echo-out cut',
+    inspired: 'When two tempos will not lock, a DJ echoes the old track out and drops the new one on a clean beat instead of fighting drums',
+    beats: 8,
+  },
   blend: {
     label: 'Smooth blend',
     inspired: 'Open-format blending — tempo-matched equal-power crossfade with a mid carve',
@@ -95,7 +100,7 @@ export class AutoDJ {
     this.phrase = 0
     this.lastHopAt = 0
     this.cur = null
-    this.setLength = 120 // seconds each track is allowed to run before the blend begins
+    this.setLength = 0 // seconds each track is allowed to run before the blend begins
     this.liveSince = 0
   }
 
@@ -262,7 +267,7 @@ export class AutoDJ {
 
   chooseStyle(n) {
     if (this.style !== 'auto') return this.style
-    if (!n.locked) return n.clash > 0.5 ? 'fade' : 'emotive' // no beat lock: blend with filters/echo, not drums
+    if (!n.locked) return 'echo' // no beat lock: never overlap clashing drums — echo out, then enter clean
     const rise = n.e - n.curE
     if (rise > 0.18) return 'drop'
     const g = GENRE_STYLE[n.t.chapterSlug]
@@ -315,9 +320,10 @@ export class AutoDJ {
         this.loopsDone++
         const at = now + left
         this.lastHopAt = at
-        if (this.loopsDone % 2 === 0) {
-          this.phrase = this.exitPhrase != null && this.exitPhrase < wins.length ? this.exitPhrase : (this.phrase + 1) % wins.length
-          out.hop(wins[this.phrase], 8, at)
+        const change = this.loopsDone % 2 === 0
+        if (change) this.phrase = this.exitPhrase != null && this.exitPhrase < wins.length ? this.exitPhrase : (this.phrase + 1) % wins.length
+        out.hop(wins[this.phrase], 8, at) // either the next phrase, or this one again — always crossfaded
+        if (change) {
           // a short echo throw on each phrase change, like a hand on the effects knob
           out.setEcho(0.55)
           this.e.ramp(1400, (k) => out.setEcho(0.55 * (1 - k)))
@@ -402,6 +408,17 @@ export class AutoDJ {
         out.setFilter(0.5 + 0.45 * k)
         out.setEcho(0.25 + 0.6 * k)
         if (k > 0.94) { e.setCross(x(1)); inn.setKill('low', false) }
+      }, { done: () => this.finish(out, inn) })
+    } else if (style === 'echo') {
+      // out: echo tail + closing filter, quick fade; in: enters on the beat with its bass held back
+      inn.setKill('low', true); inn.setFilter(0.6)
+      inn.play(inn.info.firstBeat, when)
+      e.ramp(ms, (k) => {
+        e.setCross(x(ease(clamp(k * 1.25, 0, 1))))
+        out.setEcho(clamp(k / 0.45, 0, 1) * 0.9)
+        out.setFilter(0.5 - 0.2 * k)
+        inn.setFilter(0.6 - 0.1 * clamp(k / 0.6, 0, 1))
+        if (k > 0.45) inn.setKill('low', false)
       }, { done: () => this.finish(out, inn) })
     } else if (style === 'fade') {
       inn.play(inn.info.firstBeat, when)
