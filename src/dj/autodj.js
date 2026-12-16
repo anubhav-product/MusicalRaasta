@@ -66,6 +66,8 @@ export class AutoDJ {
     this.style = 'auto'
     this.played = new Set()
     this.next = null
+    this.setLength = 75 // seconds each track is allowed to run before the blend begins
+    this.liveSince = 0
   }
 
   get liveDeck() { return this.e.decks[this.live] }
@@ -82,6 +84,7 @@ export class AutoDJ {
     this.say('Starting the set', seed ? `Opening with ${seed.title}.` : 'Choosing an opener from the warm-up end of the library.')
     if (!d.track || d.track !== seed) await d.load(seed ?? this.pick(null, 0, 1)[0])
     d.play(d.info.firstBeat)
+    this.liveSince = this.e.ctx.currentTime
     this.played.add(d.track.trackId)
     this.timer = setInterval(() => this.tick(), 250)
     this.prepare()
@@ -161,7 +164,22 @@ export class AutoDJ {
     const beatSec = 60 / out.bpm
     const T = clamp(spec.beats * beatSec, 4, 11)
     const remaining = (out.duration - out.position) / out.rate
-    if (remaining <= T + 1.2) this.transition(style, T)
+    const elapsed = this.e.ctx.currentTime - this.liveSince
+
+    // The source is a 30-second clip, so to run longer the DJ does what a DJ does with a
+    // short loop: finds the groove, locks a bar-aligned loop on it and rides it, then
+    // blends out when the set length is up. The loop stays on through the blend.
+    if (!out.loop && this.setLength > out.duration / out.rate && remaining < 13 && remaining > 2) {
+      const bl = out.beatLen() / out.rate
+      const beats = bl * 16 < remaining - 1 ? 16 : 8
+      out.toggleLoop(beats)
+      this.say('Riding the groove', `Locked a ${beats}-beat loop on the hook to stretch this track to about ${this.setLength}s.`)
+    }
+    // Slow tension build while looping: the high-pass creeps up, then the blend takes over.
+    if (out.loop) out.setFilter(Math.min(0.62, 0.5 + Math.max(0, elapsed - 20) * 0.0016))
+
+    const due = out.loop ? elapsed >= this.setLength - T : remaining <= T + 1.2
+    if (due) this.transition(style, T)
   }
 
   transition(style, T) {
@@ -227,7 +245,7 @@ export class AutoDJ {
   }
 
   finish(out, inn) {
-    out.pause(); out.setFilter(0.5); out.setEcho(0)
+    out.releaseLoop?.call(out); out.pause(); out.setFilter(0.5); out.setEcho(0)
     ;['low', 'mid', 'high'].forEach((b) => { out.setKill(b, false); out.setEq(b, 0) })
     inn.setFilter(0.5); inn.setKill('low', false)
     this.live = inn === this.e.decks[0] ? 0 : 1
@@ -235,6 +253,7 @@ export class AutoDJ {
     this.played.add(inn.track.trackId)
     this.step++
     this.transitioning = false
+    this.liveSince = this.e.ctx.currentTime
     this.prepare()
   }
 }

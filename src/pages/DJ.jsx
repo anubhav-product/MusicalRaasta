@@ -1,11 +1,13 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
+import { lazy, Suspense } from 'react'
 import { Link } from 'react-router-dom'
 import { DJEngine } from '../dj/engine.js'
 import { AutoDJ, STYLES } from '../dj/autodj.js'
 import { LIBRARY } from '../dj/library.js'
 import { usePlayer } from '../player/context.js'
 
-const COLORS = ['#f0a64a', '#ff4fa0']
+const Headphones3D = lazy(() => import('../components/Headphones3D.jsx'))
+const COLORS = ['#ffc900', '#f5f3ef']
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
 
 function Slider({ label, value, min = 0, max = 1, step = 0.01, onChange, vertical, accent, onDouble, className = '' }) {
@@ -231,21 +233,27 @@ export default function DJ() {
     await ai.current.start(style)
   }
   const stopAI = () => { ai.current?.stop(); setAiOn(false) }
+  const [setLen, setSetLen] = useState(75)
   useEffect(() => { if (ai.current) ai.current.style = style }, [style])
+  useEffect(() => { if (ai.current) ai.current.setLength = setLen }, [setLen, engine])
 
   if (!engine) {
     return (
-      <main className="grid min-h-svh place-items-center px-6 py-24 text-center">
-        <div className="max-w-xl">
-          <p className="text-[10px] uppercase tracking-[0.4em] text-white/40">Musical Raasta · the booth</p>
-          <h1 className="mt-4 font-display text-6xl leading-[0.95] text-[#f3e6d8] sm:text-7xl">DJ <em className="text-[#f0a64a]">Studio</em></h1>
-          <p className="mt-6 text-base leading-relaxed text-white/65">
+      <main className="mx-auto grid min-h-svh max-w-6xl items-center gap-8 px-6 py-16 lg:grid-cols-2">
+        <div>
+          <p className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.3em] text-white/70">The booth <span className="h-1 w-8 rounded-full bg-[#ffc900]" /></p>
+          <h1 className="mt-5 font-sans-bold text-6xl font-extrabold leading-[0.95] tracking-[-0.035em] text-[#f5f3ef] sm:text-7xl">DJ Studio<span className="text-[#ffc900]">.</span></h1>
+          <p className="mt-6 max-w-md text-base leading-relaxed text-white/65">
             Two decks, a crossfader, three-band EQ with kills, a filter, echo, loops and tempo sync — mixing the
             same {LIBRARY.length} songs from both roads. Or switch on the AI&nbsp;DJ and let it run the set.
           </p>
-          <button onClick={power} className="mt-9 rounded-full bg-[#f3e6d8] px-8 py-3.5 text-xs font-semibold uppercase tracking-[0.28em] text-black transition hover:scale-[1.03] active:scale-95">Enter the booth</button>
-          <p className="mt-5 text-xs text-white/35">Best with headphones. Songs are the 30-second previews, so mixes are short and sharp.</p>
-          <Link to="/" className="mt-8 inline-block text-[10px] uppercase tracking-[0.28em] text-white/40 hover:text-white">← Back to the roads</Link>
+          <button onClick={power} className="mt-9 rounded-full bg-[#ffc900] px-8 py-3.5 text-sm font-semibold text-black transition hover:-translate-y-0.5 active:scale-95">Enter the booth →</button>
+          <p className="mt-5 text-xs text-white/40">Best with headphones. Songs are 30-second previews, so mixes are short and sharp.</p>
+          <Link to="/" className="mt-8 inline-block text-xs text-white/50 hover:text-white">← Back to the roads</Link>
+        </div>
+        <div className="relative mx-auto aspect-square w-full max-w-md">
+          <div className="absolute inset-[8%] rounded-full bg-[#ffc900]" />
+          <Suspense fallback={null}><Headphones3D className="absolute inset-0" /></Suspense>
         </div>
       </main>
     )
@@ -253,18 +261,18 @@ export default function DJ() {
 
   const [a, b] = engine.decks
   const tab = (id, label) => (
-    <button onClick={() => setMode(id)} className={`rounded-full px-4 py-1.5 text-[10px] uppercase tracking-[0.24em] transition ${mode === id ? 'bg-[#f3e6d8] text-black' : 'text-white/55 hover:text-white'}`}>{label}</button>
+    <button onClick={() => setMode(id)} className={`rounded-full px-4 py-1.5 text-[10px] uppercase tracking-[0.24em] transition ${mode === id ? 'bg-[#ffc900] text-black' : 'text-white/55 hover:text-white'}`}>{label}</button>
   )
 
   return (
     <main className="mx-auto max-w-7xl px-4 pb-20 pt-6 sm:px-8">
       <header className="flex flex-wrap items-center gap-4">
         <Link to="/" className="rounded-full border border-white/10 px-4 py-2 text-[10px] uppercase tracking-[0.24em] text-white/55 hover:text-white">← Roads</Link>
-        <h1 className="font-display text-3xl text-[#f3e6d8]">DJ <em className="text-[#f0a64a]">Studio</em></h1>
+        <h1 className="font-sans-bold font-extrabold tracking-tight text-3xl text-[#f5f3ef]">DJ <span className="text-[#ffc900]">Studio.</span></h1>
         <div className="ml-auto flex items-center gap-1 rounded-full border border-white/10 bg-black/30 p-1">{tab('manual', 'Manual')}{tab('ai', 'AI DJ')}</div>
         <div className="flex items-center gap-3">
           <div className="h-2 w-28 overflow-hidden rounded-full bg-white/10" aria-label="Master level"><div className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-yellow-300 to-red-500" style={{ width: `${Math.min(100, level * 140)}%` }} /></div>
-          <Slider label="Master" value={engine.master.gain.value} max={1.2} accent="#f3e6d8" onChange={(v) => { engine.setMaster(v); setTick((n) => n + 1) }} />
+          <Slider label="Master" value={engine.master.gain.value} max={1.2} accent="#f5f3ef" onChange={(v) => { engine.setMaster(v); setTick((n) => n + 1) }} />
         </div>
       </header>
 
@@ -278,7 +286,7 @@ export default function DJ() {
       <div className="mt-5 flex flex-col items-stretch gap-3 rounded-2xl border border-white/10 bg-white/[0.03] p-4 sm:flex-row sm:items-center">
         <button onClick={() => blend(false)} className="rounded-lg border border-white/12 px-4 py-2 text-[10px] uppercase tracking-[0.22em] text-white/80 hover:bg-white/10">◂ Blend to A</button>
         <div className="flex-1">
-          <Slider label="Crossfader" value={engine.cross} onChange={(v) => { engine.clearTasks(); engine.setCross(v); setTick((n) => n + 1) }} onDouble={() => engine.setCross(0.5)} accent="#f3e6d8" />
+          <Slider label="Crossfader" value={engine.cross} onChange={(v) => { engine.clearTasks(); engine.setCross(v); setTick((n) => n + 1) }} onDouble={() => engine.setCross(0.5)} accent="#f5f3ef" />
         </div>
         <button onClick={() => blend(true)} className="rounded-lg border border-white/12 px-4 py-2 text-[10px] uppercase tracking-[0.22em] text-white/80 hover:bg-white/10">Blend to B ▸</button>
       </div>
@@ -290,15 +298,24 @@ export default function DJ() {
               <h2 className="text-[10px] uppercase tracking-[0.28em] text-white/50">AI DJ · AutoMix</h2>
               <button onClick={aiOn ? stopAI : startAI}
                 className="ml-auto rounded-full px-6 py-2.5 text-[11px] font-semibold uppercase tracking-[0.24em] text-black transition active:scale-95"
-                style={{ background: aiOn ? '#fca5a5' : '#f0a64a' }}>{aiOn ? 'Stop the set' : 'Start the set'}</button>
+                style={{ background: aiOn ? '#fca5a5' : '#ffc900' }}>{aiOn ? 'Stop the set' : 'Start the set'}</button>
             </div>
             <p className="mt-3 text-sm leading-relaxed text-white/60">
               It picks each next track by measured tempo and energy, follows a warm-up → build → peak → release arc, locks the
               beat grids, and chooses a transition that fits the moment. You can still touch any control — it simply keeps mixing.
             </p>
+            <div className="mt-4">
+              <p className="text-[10px] uppercase tracking-[0.24em] text-white/45">Time per track</p>
+              <div className="mt-2 flex flex-wrap gap-2">
+                {[[30, '30s · as is'], [60, '1 min'], [90, '1½ min'], [120, '2 min']].map(([v, l]) => (
+                  <button key={v} onClick={() => setSetLen(v)} className={`rounded-full px-4 py-1.5 text-xs transition ${setLen === v ? 'bg-[#ffc900] font-semibold text-black' : 'border border-white/15 text-white/70 hover:bg-white/10'}`}>{l}</button>
+                ))}
+              </div>
+              <p className="mt-2 text-[11px] leading-snug text-white/35">Songs are 30-second previews, so the DJ loops the hook and builds tension to run longer. Full-length audio can’t be mixed in a browser.</p>
+            </div>
             <div className="mt-4 grid grid-cols-1 gap-2 sm:grid-cols-2">
               {[['auto', { label: 'Auto — let the DJ decide', inspired: 'Chooses per transition from the four below' }], ...Object.entries(STYLES)].map(([id, s]) => (
-                <button key={id} onClick={() => setStyle(id)} className={`rounded-xl border p-3 text-left transition ${style === id ? 'border-[#f0a64a] bg-[#f0a64a]/10' : 'border-white/10 hover:border-white/25'}`}>
+                <button key={id} onClick={() => setStyle(id)} className={`rounded-xl border p-3 text-left transition ${style === id ? 'border-[#ffc900] bg-[#ffc900]/10' : 'border-white/10 hover:border-white/25'}`}>
                   <span className="block text-sm text-white">{s.label}</span>
                   <span className="mt-1 block text-[11px] leading-snug text-white/45">{s.inspired}</span>
                 </button>
@@ -316,7 +333,7 @@ export default function DJ() {
             <ol className="mt-3 flex-1 space-y-3 overflow-y-auto pr-1" data-lenis-prevent>
               {!log.length && <li className="text-sm text-white/40">Start the set and every choice shows up here, with the reason.</li>}
               {log.map((l) => (
-                <li key={l.t + l.title} className="border-l-2 border-[#f0a64a]/60 pl-3">
+                <li key={l.t + l.title} className="border-l-2 border-[#ffc900]/60 pl-3">
                   <p className="text-sm text-white">{l.title}</p><p className="mt-0.5 text-xs leading-snug text-white/50">{l.detail}</p>
                 </li>
               ))}

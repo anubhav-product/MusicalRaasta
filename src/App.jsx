@@ -1,5 +1,6 @@
 import { BrowserRouter, Navigate, Route, Routes } from 'react-router-dom'
 import SmoothScroll from './components/SmoothScroll.jsx'
+import FullscreenButton from './components/FullscreenButton.jsx'
 import DJ from './pages/DJ.jsx'
 import GrainOverlay from './components/GrainOverlay.jsx'
 import { PlayerProvider } from './player/PlayerProvider.jsx'
@@ -25,6 +26,7 @@ export default function App() {
       <PlayerProvider>
       <GrainOverlay />
       <SmoothScroll />
+      <FullscreenButton />
       <Routes>
         <Route element={<JourneyShell />}>
           <Route path="/" element={<Landing />} />

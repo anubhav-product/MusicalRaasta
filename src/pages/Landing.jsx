@@ -1,8 +1,10 @@
-import { useMemo } from 'react'
+import { lazy, Suspense, useMemo } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { ROADS, allStops, chapterThumbs, siteTotals, SITE, hindiFor } from '../lib/roads.js'
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion.js'
+
+const Headphones3D = lazy(() => import('../components/Headphones3D.jsx'))
 
 const rise = (reduced, i = 0) => ({
   initial: reduced ? { opacity: 0 } : { opacity: 0, y: 28 },
@@ -107,7 +109,7 @@ function Hero({ totals, reduced }) {
         </div>
         <motion.div {...rise(reduced, 2)} className="relative mx-auto aspect-square w-full max-w-[34rem]">
           <div className="absolute inset-[6%] rounded-full bg-gold" />
-          <div className="absolute inset-x-[14%] bottom-[8%] top-[4%]"><Bust /></div>
+          <div className="absolute inset-x-[2%] inset-y-[6%]"><Suspense fallback={<div className="absolute inset-x-[14%] bottom-[8%] top-[4%]"><Bust /></div>}><Headphones3D className="h-full w-full" /></Suspense></div>
           <div className="absolute inset-0 rounded-full" style={{ clipPath: 'inset(0 0 0 0)' }} aria-hidden />
         </motion.div>
       </div>

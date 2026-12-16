@@ -160,6 +160,7 @@ class Deck {
     if (was) { this.offset = s; this.play() }
   }
   releaseLoop() {
+    if (!this.loop) return
     const pos = this.position
     const was = this.playing
     if (was) this.pause()

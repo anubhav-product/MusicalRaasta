@@ -116,7 +116,7 @@ export function chapterThumbs(roadId, slug) {
   return thumbs.length ? thumbs : chapterImages(roadId, slug)
 }
 
-const LANDING_PALETTE = ['#120d0a', '#b98a54', '#e8d3ab']
+const LANDING_PALETTE = ['#08090b', '#ffc900', '#f5f3ef']
 
 /** The three-stop palette that the shell tints itself with for a given route. */
 export function paletteForPath(pathname) {
@@ -173,18 +173,14 @@ export function hindiFor(slug) {
   return HINDI[slug] ?? null
 }
 
+// One type system for both roads: a heavy geometric sans for headings (the loud road
+// shouts it in capitals), a quiet semibold label for kickers.
 export function typeFor(roadId) {
-  return roadId === 'for-fun'
-    ? {
-        heading: 'font-loud uppercase leading-[0.86] tracking-[0.005em]',
-        kicker: 'font-body font-semibold tracking-[0.34em] uppercase',
-        display: 'font-loud uppercase leading-[0.88]',
-      }
-    : {
-        heading: 'font-display leading-[0.92]',
-        kicker: 'font-body tracking-[0.34em] uppercase',
-        display: 'font-display leading-[0.95]',
-      }
+  return {
+    heading: `font-sans-bold font-extrabold tracking-[-0.035em] leading-[0.96]${roadId === 'for-fun' ? ' uppercase' : ''}`,
+    kicker: 'font-body font-semibold tracking-[0.3em] uppercase',
+    display: 'font-sans-bold font-extrabold tracking-[-0.035em] leading-[0.96]',
+  }
 }
 
 export const SITE = {

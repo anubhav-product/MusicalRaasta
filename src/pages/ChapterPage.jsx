@@ -95,7 +95,7 @@ export default function ChapterPage({ roadId }) {
   const next = nextStop(roadId, chapter.slug)
   const prev = prevStop(roadId, chapter.slug)
   const palette = chapter.suggestedPalette
-  const accent = palette[2]
+  const accent = '#ffc900'
   const type = typeFor(roadId)
 
   // Scroll is the chapter's timeline. The three things that can own the centre of the
@@ -123,7 +123,7 @@ export default function ChapterPage({ roadId }) {
           <Link
             to={road.base}
             state={{ direction: 'back' }}
-            className="pointer-events-auto rounded-full border border-white/10 bg-black/25 px-4 py-2 text-[10px] tracking-[0.24em] uppercase text-white/55 backdrop-blur-md transition-colors hover:text-white"
+            className="pointer-events-auto rounded-full bg-gold px-4 py-2 text-[11px] font-semibold text-ink transition hover:-translate-y-0.5"
           >
             ← {road.title}
           </Link>
@@ -205,7 +205,7 @@ export default function ChapterPage({ roadId }) {
               transition={{ delay: 0.9, duration: 0.7 }}
               className="mt-12 flex flex-col items-center gap-2"
             >
-              <span className="text-[10px] tracking-[0.28em] uppercase text-white/40">
+              <span className="text-[10px] tracking-[0.28em] uppercase text-white/55">
                 {chapter.songs.length} songs · scroll to travel
               </span>
               <motion.span
@@ -235,7 +235,7 @@ export default function ChapterPage({ roadId }) {
             accent={accent}
             mode={mode}
             onOpenQueue={openQueue}
-            titleClass={roadId === 'for-fun' ? 'font-body font-semibold tracking-[-0.01em]' : 'font-display'}
+            titleClass="font-sans-bold font-extrabold tracking-[-0.03em]"
           />
         </div>
 
@@ -255,19 +255,17 @@ export default function ChapterPage({ roadId }) {
             <Link
               to={next.href}
               state={{ direction: 'forward' }}
-              className="group mt-6 block overflow-hidden rounded-2xl border px-7 py-6 backdrop-blur-md transition-colors"
-              style={{ borderColor: `${accent}55`, background: `${accent}14` }}
+              className="group mt-6 block overflow-hidden rounded-[2rem] bg-gold px-8 py-7 text-ink transition hover:-translate-y-1"
             >
-              <span className="block text-[10px] tracking-[0.28em] uppercase text-white/50">
+              <span className="block text-[10px] font-bold tracking-[0.28em] uppercase text-ink/60">
                 Continue to
               </span>
-              <span className={`mt-2 block text-3xl sm:text-4xl ${type.heading}`} style={{ color: accent }}>
+              <span className={`mt-2 block text-3xl sm:text-4xl ${type.heading}`}>
                 {next.label}
               </span>
               <span
                 aria-hidden
                 className="mt-3 inline-block text-xl transition-transform duration-300 group-hover:translate-x-1"
-                style={{ color: accent }}
               >
                 →
               </span>
