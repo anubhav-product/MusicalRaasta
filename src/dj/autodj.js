@@ -32,6 +32,11 @@ export const STYLES = {
     inspired: 'Festival-style tension — high-pass the outgoing track, echo it out, hit the new one on the downbeat',
     beats: 8,
   },
+  fade: {
+    label: 'Long fade',
+    inspired: 'Radio-style fade — the old track sinks under a closing filter while the new one rises',
+    beats: 16,
+  },
   blend: {
     label: 'Smooth blend',
     inspired: 'Open-format blending — tempo-matched equal-power crossfade with a mid carve',
@@ -66,7 +71,15 @@ export class AutoDJ {
     this.style = 'auto'
     this.played = new Set()
     this.next = null
-    this.setLength = 75 // seconds each track is allowed to run before the blend begins
+    this.queue = [] // tracks the human has chosen to play next, in order
+    this.force = null // {style} when the human presses Blend/Drop now
+    this.dirty = false
+    this.retryAt = 0
+    this.loopsDone = 0
+    this.phrase = 0
+    this.lastHopAt = 0
+    this.cur = null
+    this.setLength = 120 // seconds each track is allowed to run before the blend begins
     this.liveSince = 0
   }
 
@@ -96,10 +109,31 @@ export class AutoDJ {
     this.e.clearTasks()
   }
 
+  enqueue(track) {
+    if (this.queue.some((t) => t.trackId === track.trackId)) return
+    this.queue.push(track)
+    this.refresh()
+  }
+  dequeue(id) { this.queue = this.queue.filter((t) => t.trackId !== id); this.refresh() }
+  moveUp(id) {
+    const i = this.queue.findIndex((t) => t.trackId === id)
+    if (i > 0) { [this.queue[i - 1], this.queue[i]] = [this.queue[i], this.queue[i - 1]]; this.refresh() }
+  }
+  /** The human's pick always beats the DJ's: re-plan the next track if the queue changed. */
+  refresh() {
+    if (!this.on || this.transitioning) return
+    if (this.busy) { this.dirty = true; return }
+    this.next = null
+    this.prepare()
+  }
+  /** Human override: start the blend right now, optionally in a specific style. */
+  forceNow(style) { this.force = { style } }
+
   say(title, detail) { this.log?.({ title, detail, t: Date.now() }) }
 
   pick(cur, target, n = 6) {
-    const pool = this.lib.filter((t) => !this.played.has(t.trackId))
+    let pool = this.lib.filter((t) => !this.played.has(t.trackId))
+    if (pool.length < 12) { this.played.clear(); if (this.liveDeck.track) this.played.add(this.liveDeck.track.trackId); pool = this.lib.filter((t) => !this.played.has(t.trackId)) }
     const scored = pool.map((t) => {
       let s = Math.random() * 0.35 // a human has taste; ties shouldn't be deterministic
       if (cur) {
@@ -120,7 +154,8 @@ export class AutoDJ {
     try {
       const cur = this.liveDeck
       const target = ARC[(this.step + 1) % ARC.length]
-      const cands = this.pick(cur.track, target, 3)
+      const picked = this.queue[0]
+      const cands = picked ? [picked] : this.pick(cur.track, target, 3)
       let best = null
       for (const t of cands) {
         const idle = this.idleDeck
@@ -134,15 +169,20 @@ export class AutoDJ {
       const idle = this.idleDeck
       if (idle.track !== best.t) await idle.load(best.t)
       idle.syncTo(cur.bpm)
-      this.next = { ...best, info: idle.info, curE: energyOf(cur.info) }
+      this.next = { ...best, info: idle.info, curE: energyOf(cur.info), fromQueue: !!picked }
       this.say(
-        `Next: ${best.t.title}`,
+        `${picked ? 'Your pick' : 'Next'}: ${best.t.title}`,
         `${best.t.artist} · ${Math.round(idle.info.bpm)} BPM → matched to ${Math.round(cur.bpm)}; energy ${(best.e * 100).toFixed(0)}% vs target ${(target * 100).toFixed(0)}%.`,
       )
     } catch (err) {
       this.say('Could not load a track', String(err?.message ?? err))
       this.next = null
-    } finally { this.busy = false }
+      this.retryAt = Date.now() + 2500
+      if (this.queue.length) this.queue.shift() // a pick that will not decode must not wedge the set
+    } finally {
+      this.busy = false
+      if (this.dirty) { this.dirty = false; this.next = null; this.prepare() }
+    }
   }
 
   chooseStyle(n) {
@@ -155,30 +195,61 @@ export class AutoDJ {
   }
 
   tick() {
-    if (!this.on || this.transitioning) return
+    if (!this.on) return
     const out = this.liveDeck
-    if (!out.playing) return
-    if (!this.next) { this.prepare(); return }
-    const style = this.chooseStyle(this.next)
+    const now = this.e.ctx.currentTime
+
+    // Watchdog: a blend that has overrun its time (e.g. a throttled background tab) is finished.
+    if (this.transitioning) {
+      if (this.cur && now - this.cur.t0 > this.cur.T + 6) { this.e.clearTasks(); this.finish(this.cur.out, this.cur.inn) }
+      return
+    }
+    if (!this.next) { if (!this.busy && Date.now() >= this.retryAt) this.prepare(); return }
+
+    // The live track ran out (or never started): go straight to the next one.
+    if (!out.playing) { this.transition('blend', 3); return }
+
+    const style = this.force?.style && this.force.style !== 'auto' ? this.force.style : this.chooseStyle(this.next)
     const spec = STYLES[style]
     const beatSec = 60 / out.bpm
-    const T = clamp(spec.beats * beatSec, 4, 11)
     const remaining = (out.duration - out.position) / out.rate
-    const elapsed = this.e.ctx.currentTime - this.liveSince
+    const T = out.loop ? clamp(spec.beats * beatSec, 4, 14) : clamp(Math.min(spec.beats * beatSec, remaining - 0.8), 3, 12)
+    const elapsed = now - this.liveSince
 
-    // The source is a 30-second clip, so to run longer the DJ does what a DJ does with a
-    // short loop: finds the groove, locks a bar-aligned loop on it and rides it, then
-    // blends out when the set length is up. The loop stays on through the blend.
-    if (!out.loop && this.setLength > out.duration / out.rate && remaining < 13 && remaining > 2) {
-      const bl = out.beatLen() / out.rate
-      const beats = bl * 16 < remaining - 1 ? 16 : 8
-      out.toggleLoop(beats)
-      this.say('Riding the groove', `Locked a ${beats}-beat loop on the hook to stretch this track to about ${this.setLength}s.`)
+    // A 30-second clip is stretched the way a DJ stretches a short loop: lock a phrase,
+    // ride it, then hop to the next phrase of the song every couple of bars so the set keeps
+    // moving instead of repeating one bar. The loop stays on through the blend.
+    const wins = out.phrases(8)
+    if (!out.loop && wins.length && this.setLength > out.duration / out.rate && remaining < 14 && remaining > 3) {
+      const pos = out.position
+      let k = wins.findIndex((w) => w > pos + 0.4)
+      if (k < 0) k = wins.length - 1
+      const at = now + Math.max(0.05, (wins[k] - pos) / out.rate)
+      if (at - now < remaining - 0.6 || k === wins.length - 1) {
+        out.hop(wins[k], 8, at)
+        this.phrase = k; this.loopsDone = 0; this.lastHopAt = at
+        this.say('Riding the groove', `Locked an 8-beat phrase and will keep moving through the track for about ${Math.round(this.setLength / 60 * 10) / 10} min.`)
+      }
     }
-    // Slow tension build while looping: the high-pass creeps up, then the blend takes over.
-    if (out.loop) out.setFilter(Math.min(0.62, 0.5 + Math.max(0, elapsed - 20) * 0.0016))
+    if (out.loop && wins.length > 1) {
+      const left = (out.loop.end - out.position) / out.rate
+      if (left < 0.4 && left > 0.03 && now > this.lastHopAt + 0.5) {
+        this.loopsDone++
+        const at = now + left
+        this.lastHopAt = at
+        if (this.loopsDone % 2 === 0) {
+          this.phrase = (this.phrase + 1) % wins.length
+          out.hop(wins[this.phrase], 8, at)
+          // a short echo throw on each phrase change, like a hand on the effects knob
+          out.setEcho(0.55)
+          this.e.ramp(1400, (k) => out.setEcho(0.55 * (1 - k)))
+        }
+      }
+    }
+    // tension build as the set length runs down
+    if (out.loop) out.setFilter(Math.min(0.62, 0.5 + Math.max(0, elapsed - 25) * 0.0012))
 
-    const due = out.loop ? elapsed >= this.setLength - T : remaining <= T + 1.2
+    const due = this.force || (out.loop ? elapsed >= this.setLength - T : remaining <= T + 1.2)
     if (due) this.transition(style, T)
   }
 
@@ -188,6 +259,9 @@ export class AutoDJ {
     const inn = this.idleDeck
     const n = this.next
     this.transitioning = true
+    this.cur = { out, inn, t0: this.e.ctx.currentTime, T }
+    this.force = null
+    if (n.fromQueue) this.queue.shift()
     this.next = null
 
     // Lock the grids: start the incoming track on the outgoing track's next beat.
@@ -235,6 +309,13 @@ export class AutoDJ {
         out.setEcho(0.25 + 0.6 * k)
         if (k > 0.94) { e.setCross(x(1)); inn.setKill('low', false) }
       }, { done: () => this.finish(out, inn) })
+    } else if (style === 'fade') {
+      inn.play(inn.info.firstBeat, when)
+      e.ramp(ms, (k) => {
+        e.setCross(x(ease(k)))
+        out.setFilter(0.5 - 0.3 * k)
+        out.setEcho(0.5 * k)
+      }, { done: () => this.finish(out, inn) })
     } else {
       inn.play(inn.info.firstBeat, when)
       e.ramp(ms, (k) => {
@@ -245,7 +326,7 @@ export class AutoDJ {
   }
 
   finish(out, inn) {
-    out.releaseLoop?.call(out); out.pause(); out.setFilter(0.5); out.setEcho(0)
+    out.loop = null; out.pause(); out.setFilter(0.5); out.setEcho(0)
     ;['low', 'mid', 'high'].forEach((b) => { out.setKill(b, false); out.setEq(b, 0) })
     inn.setFilter(0.5); inn.setKill('low', false)
     this.live = inn === this.e.decks[0] ? 0 : 1
@@ -253,6 +334,8 @@ export class AutoDJ {
     this.played.add(inn.track.trackId)
     this.step++
     this.transitioning = false
+    this.cur = null
+    this.loopsDone = 0; this.phrase = 0
     this.liveSince = this.e.ctx.currentTime
     this.prepare()
   }

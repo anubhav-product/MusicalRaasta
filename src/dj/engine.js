@@ -159,6 +159,37 @@ class Deck {
     this.loop = { start: s, end: s + bl * beats }
     if (was) { this.offset = s; this.play() }
   }
+  /**
+   * Jump the loop to another phrase at an exact audio time, sample-accurately: the new
+   * source starts at `at` while the old one is stopped at the same instant, so there is
+   * no gap and no click. This is how the AI roams a short clip like a DJ using hot cues.
+   */
+  hop(start, beats, at) {
+    if (!this.buffer || !this.playing) return
+    const len = this.beatLen() * beats
+    const src = this.ctx.createBufferSource()
+    src.buffer = this.buffer
+    src.playbackRate.value = this.rate
+    src.loop = true; src.loopStart = start; src.loopEnd = start + len
+    src.connect(this.trim)
+    const old = this.src
+    if (old) { old.onended = null; try { old.stop(at) } catch { /* ended */ } }
+    src.start(at, start)
+    this.src = src
+    this.offset = start
+    this.startedAt = at
+    this.loop = { start, end: start + len }
+    this.loopBeats = beats
+  }
+
+  /** Bar-aligned phrase starts (every `beats` beats) that fit inside the clip. */
+  phrases(beats = 8) {
+    if (!this.info) return []
+    const bl = this.beatLen(), len = bl * beats, out = []
+    for (let t = this.info.firstBeat; t + len <= this.duration - 0.05; t += len) out.push(t)
+    return out
+  }
+
   releaseLoop() {
     if (!this.loop) return
     const pos = this.position
@@ -209,7 +240,7 @@ export class DJEngine {
     this.cross = 0.5
     this.tasks = []
     this.setCross(0.5)
-    this._raf = requestAnimationFrame(this._tick)
+    this._timer = setInterval(() => this._tick(performance.now()), 40)
   }
 
   _tick = (now) => {
@@ -219,7 +250,6 @@ export class DJEngine {
       if (k >= 1) t.done?.()
       return k < 1
     })
-    this._raf = requestAnimationFrame(this._tick)
   }
   /** Run fn(easedProgress) every frame for `ms`. */
   ramp(ms, fn, { ease, done } = {}) { this.tasks.push({ t0: performance.now(), ms, fn, ease, done }) }
@@ -242,7 +272,7 @@ export class DJEngine {
     return m / 128
   }
   destroy() {
-    cancelAnimationFrame(this._raf)
+    clearInterval(this._timer)
     this.decks.forEach((d) => d.pause())
     this.ctx.close()
   }

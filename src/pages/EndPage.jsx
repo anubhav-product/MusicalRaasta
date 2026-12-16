@@ -1,10 +1,8 @@
-import { lazy, Suspense } from 'react'
 import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { chapterThumbs, getRoad, SITE, typeFor } from '../lib/roads.js'
+import statue from '../assets/statues/sunglasses.jpg'
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion.js'
-
-const Headphones3D = lazy(() => import('../components/Headphones3D.jsx'))
 
 /** The closing page of a road: a 3D send-off, a receipt of every stop, and the other road. */
 export default function EndPage({ roadId }) {
@@ -20,11 +18,9 @@ export default function EndPage({ roadId }) {
   const fade = (i) => ({ initial: { opacity: 0, y: reduced ? 0 : 24 }, animate: { opacity: 1, y: 0 }, transition: { delay: 0.1 * i, duration: 0.7 } })
 
   return (
-    <main className="min-h-svh bg-ink px-5 pb-24 pt-8 text-paper sm:px-8">
+    <main className="bg-ink px-5 pb-24 pt-12 text-paper sm:px-8">
       <div className="mx-auto max-w-6xl">
-        <Link to={road.base} state={{ direction: 'back' }} className="inline-flex rounded-full border border-white/15 px-4 py-2 text-[12px] text-paper/75 hover:bg-white/10">← {road.title}</Link>
-
-        <section className="mt-10 grid items-center gap-8 lg:grid-cols-2">
+        <section className="grid items-center gap-8 lg:grid-cols-2">
           <div>
             <motion.p {...fade(0)} className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.3em]">End of the road <span className="h-1 w-8 rounded-full bg-gold" /></motion.p>
             <motion.h1 {...fade(1)} className={`mt-5 text-[clamp(3rem,8vw,6rem)] ${type.heading}`}>You made it<span className="text-gold">.</span></motion.h1>
@@ -35,9 +31,8 @@ export default function EndPage({ roadId }) {
               <a href={SITE.coffee} target="_blank" rel="noreferrer" className="rounded-full border border-white/20 px-6 py-3 text-sm font-semibold hover:bg-white/10">☕ Buy me a coffee</a>
             </motion.div>
           </div>
-          <motion.div {...fade(2)} className="relative mx-auto aspect-square w-full max-w-lg">
-            <div className="absolute inset-[8%] rounded-full bg-gold" />
-            <Suspense fallback={null}><Headphones3D className="absolute inset-0" /></Suspense>
+          <motion.div {...fade(2)} className="relative mx-auto w-full max-w-md overflow-hidden rounded-[2rem]">
+            <img src={statue} alt="A statue in sunglasses, taking a long cold drink" className="w-full" />
           </motion.div>
         </section>
 

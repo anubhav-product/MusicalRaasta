@@ -20,12 +20,11 @@ export default function RoadIndex({ roadId }) {
   const fan = road.chapters.slice(0, 3).map((c) => chapterThumbs(roadId, c.slug)[1] ?? chapterThumbs(roadId, c.slug)[0])
 
   return (
-    <main className="relative min-h-svh bg-ink pb-24 text-paper">
-      <section className="relative overflow-hidden pb-16 pt-6 sm:pb-24">
+    <main className="relative bg-ink pb-24 text-paper">
+      <section className="relative overflow-hidden pb-16 pt-12 sm:pb-24">
         <div aria-hidden className="pointer-events-none absolute -right-32 -top-32 h-[34rem] w-[34rem] rounded-full bg-gold/[0.08] blur-3xl" />
         <div className="mx-auto max-w-7xl px-5 sm:px-8">
-          <Link to="/" state={{ direction: 'back' }} className="inline-flex rounded-full border border-white/15 px-4 py-2 text-[12px] text-paper/75 transition hover:bg-white/10">← Musical Raasta</Link>
-          <div className="mt-14 grid items-center gap-12 lg:grid-cols-[1.1fr_0.9fr]">
+          <div className="grid items-center gap-12 lg:grid-cols-[1.1fr_0.9fr]">
             <div>
               <motion.p {...rise(reduced)} className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.3em]">
                 {road.tagline} <span className="h-1 w-8 rounded-full bg-gold" />

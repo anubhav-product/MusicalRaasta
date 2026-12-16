@@ -235,3 +235,6 @@ html.road-snap {
 .text-scrim {
   background: radial-gradient(ellipse 60% 55% at 50% 50%, rgba(5, 4, 8, 0.62), rgba(5, 4, 8, 0) 72%);
 }
+
+@keyframes platter { to { transform: rotate(360deg); } }
+.platter-spin { animation: platter 1.8s linear infinite; }
