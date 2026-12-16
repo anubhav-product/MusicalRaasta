@@ -3,10 +3,10 @@ import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { ROADS, allStops, chapterThumbs, siteTotals, SITE, hindiFor } from '../lib/roads.js'
 import GodFigure from '../components/GodFigure.jsx'
-import apollo from '../assets/gods/apollo-lyre.webp'
+import apollo from '../assets/gods/god-apollo.webp'
+import hermesImg0 from '../assets/gods/god-hermes.webp'
 import slayer from '../assets/gods/python-slayer.webp'
-import athenaImg from '../assets/gods/athena.webp'
-import hermesImg from '../assets/gods/hermes.webp'
+import athenaImg from '../assets/gods/god-athena.webp'
 import bust from '../assets/statues/bust.jpg'
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion.js'
 
@@ -74,7 +74,7 @@ function Roads({ reduced }) {
                 <div className="relative h-72 overflow-hidden">
                   <img src={hero} alt="" className="h-full w-full object-cover transition duration-700 group-hover:scale-105" />
                   <div className="absolute inset-0 bg-gradient-to-t from-ink via-ink/30 to-transparent" />
-                  <GodFigure src={road.id === 'for-fun' ? slayer : apollo} alt="" sun={false} fade className="pointer-events-none absolute -bottom-6 right-4 h-[115%] w-[36%]" />
+                  <GodFigure src={road.id === 'for-fun' ? apollo : hermesImg0} alt="" sun={false} fade={road.id !== 'for-fun'} className="pointer-events-none absolute -bottom-6 right-4 h-[115%] w-[36%]" />
                   <span className="absolute left-5 top-5 rounded-full bg-gold px-3 py-1 text-[10px] font-bold uppercase tracking-[0.2em] text-ink">{road.tagline}</span>
                 </div>
                 <div className="p-7">
@@ -95,9 +95,9 @@ function Roads({ reduced }) {
 }
 
 const GODS = [
-  { name: 'Apollo', role: 'AI Master DJ', line: 'Runs the whole night. Never stops.', img: apollo },
-  { name: 'Athena', role: 'Co-Pilot', line: 'You pick the song. She plans the blend.', img: athenaImg },
-  { name: 'Hermes', role: 'Manual', line: 'Quick hands. Both decks are yours.', img: hermesImg },
+  { name: 'Apollo', role: 'AI Master DJ', line: 'Runs the whole night. Never stops.', img: apollo, sun: false },
+  { name: 'Athena', role: 'Co-Pilot', line: 'You pick the song. She plans the blend.', img: athenaImg, sun: false },
+  { name: 'Hermes', role: 'Manual', line: 'Quick hands. Both decks are yours.', img: hermesImg0 },
   { name: 'The Slayer', role: 'For Fun', line: 'The loud road’s patron, mid-stride.', img: slayer },
 ]
 
@@ -109,7 +109,7 @@ function Gods({ reduced }) {
       <ul className="mt-12 grid grid-cols-2 gap-x-4 gap-y-12 lg:grid-cols-4">
         {GODS.map((g, i) => (
           <motion.li key={g.name} {...rise(reduced, i * 0.6)} className="text-center">
-            <GodFigure src={g.img} alt={`${g.name}, in gold shades`} fade className="mx-auto h-64 w-full max-w-[16rem] sm:h-80" depth={0.8} />
+            <GodFigure src={g.img} alt={g.name} fade sun={g.sun !== false} className="mx-auto h-64 w-full max-w-[16rem] sm:h-80" depth={0.8} />
             <p className="mt-4 font-sans-bold text-xl font-extrabold">{g.name}</p>
             <p className="text-[11px] font-semibold uppercase tracking-[0.24em] text-gold">{g.role}</p>
             <p className="mx-auto mt-2 max-w-[14rem] text-sm leading-relaxed text-paper/55">{g.line}</p>

@@ -6,9 +6,9 @@ import { LIBRARY } from '../dj/library.js'
 import { usePlayer } from '../player/context.js'
 import djStatue from '../assets/statues/dj.jpg'
 import GodFigure from '../components/GodFigure.jsx'
-import apollo from '../assets/gods/apollo-lyre.webp'
-import athena from '../assets/gods/athena.webp'
-import hermes from '../assets/gods/hermes.webp'
+import apollo from '../assets/gods/god-apollo.webp'
+import athena from '../assets/gods/god-athena.webp'
+import hermes from '../assets/gods/god-hermes.webp'
 
 const COLORS = ['#ffc900', '#f5f3ef']
 const fmt = (s) => `${Math.floor(s / 60)}:${String(Math.floor(s % 60)).padStart(2, '0')}`
@@ -91,7 +91,7 @@ function DeckPanel({ deck, other, engine, accent, tick, loading }) {
         </div>
         <div className="text-right">
           <p className="font-mono text-xl tabular-nums" style={{ color: accent }}>{deck.info ? deck.bpm.toFixed(1) : '--'}</p>
-          <p className="text-[9px] uppercase tracking-[0.2em] text-white/35">BPM</p>
+          <p className="text-[9px] uppercase tracking-[0.2em] text-white/35">BPM{deck.info?.key ? ` · ${deck.info.key.camelot} ${deck.info.key.name}` : ''}</p>
         </div>
       </div>
 
@@ -199,13 +199,23 @@ function Stage({ live, level, status, platterA, platterB }) {
       </div>
     </div>
   )
+  const lv = Math.min(1, level * 1.5)
   return (
-    <div className="relative mx-auto aspect-[720/800] w-full max-w-xl overflow-hidden rounded-[2rem] bg-black ring-1 ring-white/10">
+    <div className="relative mx-auto aspect-[720/800] w-full max-w-xl overflow-hidden rounded-[2rem] bg-ink ring-1 ring-white/10">
       <div className="absolute inset-0" style={{ background: `radial-gradient(circle at 50% 56%, rgba(255,201,0,${glow}) 0, rgba(255,201,0,0) 52%)` }} aria-hidden />
-      <div className="absolute inset-x-0 bottom-0 aspect-[720/1280]">
+      {/* sweeping stage lights */}
+      <div aria-hidden className={`beam-spin absolute left-1/2 top-[48%] aspect-square w-[150%] -translate-x-1/2 -translate-y-1/2 mix-blend-screen transition-opacity duration-700 ${live ? 'opacity-100' : 'opacity-25'}`}
+        style={{ background: 'conic-gradient(from 0deg, rgba(255,201,0,0) 0 8%, rgba(255,201,0,.22) 12%, rgba(255,201,0,0) 17% 50%, rgba(255,201,0,.16) 56%, rgba(255,201,0,0) 62%)', maskImage: 'radial-gradient(circle, #000 20%, transparent 62%)', WebkitMaskImage: 'radial-gradient(circle, #000 20%, transparent 62%)' }} />
+      <div className="absolute inset-x-0 bottom-0 aspect-[720/1280]" style={{ transform: live ? `translateY(${-lv * 7}px) scale(${1 + lv * 0.018})` : 'none', transformOrigin: '50% 100%', transition: 'transform 90ms ease-out' }}>
         <img src={djStatue} alt="A marble statue in headphones working two turntables" className="h-full w-full mix-blend-lighten" />
         <Platter x={28.5} on={platterA} />
         <Platter x={77} on={platterB} />
+      </div>
+      {/* equaliser along the booth */}
+      <div aria-hidden className="absolute inset-x-[9%] bottom-3 flex h-10 items-end justify-between gap-[3px]">
+        {Array.from({ length: 36 }).map((_, i) => (
+          <span key={i} className={`w-full rounded-full bg-[#ffc900] ${live ? 'eq-live' : ''}`} style={{ height: live ? `${14 + ((Math.sin(i * 1.7) + 1) * 30) * (0.35 + lv)}%` : '10%', opacity: live ? 0.85 : 0.25, animationDelay: `${(i % 9) * 0.07}s` }} />
+        ))}
       </div>
       <span className={`absolute left-4 top-4 flex items-center gap-2 rounded-full px-3 py-1.5 text-[11px] font-semibold ${live ? 'bg-[#ffc900] text-black' : 'bg-white/10 text-white/70 backdrop-blur'}`}>
         <span className={`h-2 w-2 rounded-full ${live ? 'animate-pulse bg-black' : 'bg-white/40'}`} />{status}
@@ -214,8 +224,6 @@ function Stage({ live, level, status, platterA, platterB }) {
   )
 }
 
-// Three modes, three gods: Apollo (music) runs the night for you, Athena (strategy) lets you
-// choose and plans the blends, Hermes (the messenger, quick hands) hands you both decks.
 const MODES = [
   { id: 'master', god: 'Apollo', name: 'AI Master DJ', line: 'Pick a vibe. It runs the night — and never stops.', img: apollo },
   { id: 'copilot', god: 'Athena', name: 'Co-Pilot', line: 'You choose what’s next. The AI blends it in.', img: athena },
@@ -383,10 +391,20 @@ export default function DJ() {
         <p className="mt-1 truncate text-sm text-white/70">{next ? `${next.t.title} · ${next.t.artist}` : 'The AI is choosing…'}</p>
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-3">
-        <button disabled={!aiOn || !next} onClick={() => dj.forceNow('auto')} className="rounded-full border border-white/20 px-5 py-2.5 text-sm font-semibold transition hover:bg-white/10 disabled:opacity-30">Skip to next ▸▸</button>
+        <button disabled={!aiOn || !next} onClick={() => dj.forceNow('auto', true)} className="rounded-full border border-white/20 px-5 py-2.5 text-sm font-semibold transition hover:bg-white/10 disabled:opacity-30">Skip to next ▸▸</button>
         <button onClick={aiOn ? stopAI : startAI} className="rounded-full px-5 py-2.5 text-sm font-semibold text-black" style={{ background: aiOn ? '#fca5a5' : '#ffc900' }}>{aiOn ? 'Stop' : 'Resume the set'}</button>
       </div>
       <details className="mt-5 text-sm text-white/60">
+        <summary className="cursor-pointer text-[11px] uppercase tracking-[0.24em] text-white/45">How this DJ thinks</summary>
+        <ul className="mt-3 list-disc space-y-1.5 pl-5 text-xs leading-relaxed text-white/50">
+          <li>Harmonic mixing: reads each track’s key and prefers neighbours on the Camelot wheel.</li>
+          <li>Beat-matches only within ±3.5% so vocals never go chipmunk; otherwise it blends by ear with filter and echo.</li>
+          <li>Phrase mixing: blends start on the beat, one bass at a time (bass-swap), with a limiter on the master.</li>
+          <li>Follows a warm-up → build → peak → release energy arc, and varies the transition to fit the moment.</li>
+          <li>Learns your taste: skips and queued picks shift what it plays next.</li>
+        </ul>
+      </details>
+      <details className="mt-3 text-sm text-white/60">
         <summary className="cursor-pointer text-[11px] uppercase tracking-[0.24em] text-white/45">Fine-tune</summary>
         <p className="mt-3 text-[10px] uppercase tracking-[0.24em] text-white/45">Transition</p>
         <div className="mt-2 flex flex-wrap gap-2">

@@ -70,6 +70,8 @@ class Deck {
     this.buffer = await this.ctx.decodeAudioData(data)
     this.info = analyze(this.buffer)
     this.cue = this.info.firstBeat
+    // loudness-match every track to the same level so nothing jumps in volume on a swap
+    this.trim.gain.value = clamp(0.2 / Math.max(this.info.rms, 0.02), 0.5, 2.2)
     this.offset = this.cue
     this.loop = null
     this.rate = 1
@@ -122,25 +124,30 @@ class Deck {
   cuePress() { const was = this.playing; this.pause(); this.offset = this.cue; if (was) this.play() }
   setCue() { this.cue = this.position }
 
-  setRate(r) {
-    r = clamp(r, 0.84, 1.16)
+  setRate(r, lim = 0.08) {
+    r = clamp(r, 1 - lim, 1 + lim)
     if (this.playing) { this.offset = this.position; this.startedAt = this.ctx.currentTime }
     this.rate = r
     if (this.src) this.src.playbackRate.value = r
     this.setDelayTime()
   }
 
-  /** Match this deck's tempo to a target BPM, folding half/double time into range. */
-  syncTo(targetBpm) {
-    if (!this.info) return
-    let bestR = 1, bestErr = Infinity
+  /**
+   * Match this deck's tempo to a target BPM, folding half/double time. Speed changes are
+   * capped (default ±3.5%) because changing speed also changes pitch — beyond a few percent
+   * vocals start to sound chipmunk-high or sluggish-low. Returns false if the gap is too
+   * wide to lock, in which case the track keeps its own speed.
+   */
+  syncTo(targetBpm, lim = 0.035) {
+    if (!this.info) return false
+    let best = null
     for (const m of [0.5, 1, 2]) {
       const r = targetBpm / (this.info.bpm * m)
-      const err = Math.abs(Math.log(clamp(r, 0.84, 1.16)) - Math.log(r))
-      const dist = Math.abs(Math.log(r))
-      if (err < 1e-6 && dist < bestErr) { bestErr = dist; bestR = r }
+      if (Math.abs(r - 1) <= lim && (!best || Math.abs(r - 1) < Math.abs(best - 1))) best = r
     }
-    this.setRate(bestErr === Infinity ? clamp(targetBpm / this.info.bpm, 0.84, 1.16) : bestR)
+    if (best == null) { this.setRate(1); return false }
+    this.setRate(best, lim)
+    return true
   }
 
   beatLen() { return this.info ? 60 / this.info.bpm : 0.5 } // in clip time

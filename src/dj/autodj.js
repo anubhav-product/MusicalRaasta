@@ -1,4 +1,5 @@
 import { clamp } from './engine.js'
+import { keyClash } from './analyze.js'
 
 /**
  * AutoMix — the "AI DJ".
@@ -71,6 +72,7 @@ export class AutoDJ {
     this.style = 'auto'
     this.played = new Set()
     this.next = null
+    this.taste = (() => { try { return JSON.parse(localStorage.getItem('raasta-dj-taste') || '{}') } catch { return {} } })()
     this.segment = null // Set of chapter slugs the AI may draw from; null = the whole library
     this.queue = [] // tracks the human has chosen to play next, in order
     this.force = null // {style} when the human presses Blend/Drop now
@@ -110,6 +112,15 @@ export class AutoDJ {
     this.e.clearTasks()
   }
 
+  /** The AI learns from what you do: skips count against a stop and an artist, queued picks for them. */
+  learn(track, delta, why) {
+    if (!track) return
+    for (const k of [`c:${track.chapterSlug}`, `a:${track.artist}`]) this.taste[k] = clamp((this.taste[k] ?? 0) + delta, -4, 4)
+    try { localStorage.setItem('raasta-dj-taste', JSON.stringify(this.taste)) } catch { /* private mode */ }
+    this.say('Learning your taste', `${why} “${track.title}” — I’ll ${delta > 0 ? 'lean toward' : 'ease off'} ${track.chapterName} and ${track.artist}.`)
+  }
+  tasteOf(t) { return (this.taste[`c:${t.chapterSlug}`] ?? 0) * 0.5 + (this.taste[`a:${t.artist}`] ?? 0) * 0.35 }
+
   /** Choose the vibe: the chapter slugs the AI draws from (empty/null = everything). */
   setSegment(slugs) {
     this.segment = slugs && slugs.length ? new Set(slugs) : null
@@ -120,6 +131,7 @@ export class AutoDJ {
   enqueue(track) {
     if (this.queue.some((t) => t.trackId === track.trackId)) return
     this.queue.push(track)
+    this.learn(track, 0.6, 'You queued')
     this.refresh()
   }
   dequeue(id) { this.queue = this.queue.filter((t) => t.trackId !== id); this.refresh() }
@@ -135,7 +147,10 @@ export class AutoDJ {
     this.prepare()
   }
   /** Human override: start the blend right now, optionally in a specific style. */
-  forceNow(style) { this.force = { style } }
+  forceNow(style, skipped = false) {
+    this.force = { style }
+    if (skipped) this.learn(this.liveDeck.track, -0.8, 'You skipped')
+  }
 
   say(title, detail) { this.log?.({ title, detail, t: Date.now() }) }
 
@@ -155,6 +170,7 @@ export class AutoDJ {
         if (t.chapterSlug === cur.chapterSlug) s -= 0.2
       }
       s += Math.abs((t.moodEnergy ?? 0.5) - target) * 1.2
+      s -= this.tasteOf(t) * 0.6
       return { t, s }
     })
     return scored.sort((a, b) => a.s - b.s).slice(0, n).map((x) => x.t)
@@ -168,24 +184,25 @@ export class AutoDJ {
       const cur = this.liveDeck
       const target = ARC[(this.step + 1) % ARC.length]
       const picked = this.queue[0]
-      const cands = picked ? [picked] : this.pick(cur.track, target, 3)
+      const cands = picked ? [picked] : this.pick(cur.track, target, 6)
       let best = null
       for (const t of cands) {
         const idle = this.idleDeck
         await idle.load(t)
         const gap = tempoGap(cur.bpm, idle.info.bpm)
         const e = energyOf(idle.info)
-        const score = gap * 6 + Math.abs(e - target) * 1.5
-        if (!best || score < best.score) best = { t, score, gap, e }
-        if (gap < 0.05 && Math.abs(e - target) < 0.18) { best = { t, score, gap, e }; break }
+        const clash = keyClash(cur.info?.key, idle.info.key)
+        const score = gap * 14 + Math.abs(e - target) * 1.5 + clash * 1.4
+        if (!best || score < best.score) best = { t, score, gap, e, clash }
+        if (gap < 0.03 && Math.abs(e - target) < 0.2 && clash <= 0.2) { best = { t, score, gap, e, clash }; break }
       }
       const idle = this.idleDeck
       if (idle.track !== best.t) await idle.load(best.t)
-      idle.syncTo(cur.bpm)
-      this.next = { ...best, info: idle.info, curE: energyOf(cur.info), fromQueue: !!picked }
+      const locked = idle.syncTo(cur.bpm)
+      this.next = { ...best, info: idle.info, curE: energyOf(cur.info), fromQueue: !!picked, locked }
       this.say(
         `${picked ? 'Your pick' : 'Next'}: ${best.t.title}`,
-        `${best.t.artist} · ${Math.round(idle.info.bpm)} BPM → matched to ${Math.round(cur.bpm)}; energy ${(best.e * 100).toFixed(0)}% vs target ${(target * 100).toFixed(0)}%.`,
+        `${best.t.artist} · ${Math.round(idle.info.bpm)} BPM → ${locked ? `locked to ${Math.round(cur.bpm)} (pitch-safe)` : 'too far to lock without chipmunk-ing the vocals, so it will be blended by ear'}; key ${cur.info?.key?.camelot ?? '?'} → ${idle.info.key?.camelot ?? '?'} (${best.clash <= 0.2 ? 'harmonic match' : 'key change'}); energy ${(best.e * 100).toFixed(0)}% vs target ${(target * 100).toFixed(0)}%.`,
       )
     } catch (err) {
       this.say('Could not load a track', String(err?.message ?? err))
@@ -200,6 +217,7 @@ export class AutoDJ {
 
   chooseStyle(n) {
     if (this.style !== 'auto') return this.style
+    if (!n.locked) return n.clash > 0.5 ? 'fade' : 'emotive' // no beat lock: blend with filters/echo, not drums
     const rise = n.e - n.curE
     if (rise > 0.18) return 'drop'
     if (n.curE > 0.65 && n.e > 0.65) return 'club'

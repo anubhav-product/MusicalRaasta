@@ -62,5 +62,64 @@ export function analyze(buffer) {
     if (s > phaseScore) { phaseScore = s; phase = p }
   }
 
-  return { bpm: Math.round(best.bpm * 10) / 10, firstBeat: phase / fps, rms, peaks, duration: buffer.duration }
+  return { bpm: Math.round(best.bpm * 10) / 10, firstBeat: phase / fps, rms, peaks, duration: buffer.duration, key: detectKey(ch, sr) }
+}
+
+// Krumhansl–Schmuckler key profiles (major / minor), index 0 = tonic.
+const MAJ = [6.35, 2.23, 3.48, 2.33, 4.38, 4.09, 2.52, 5.19, 2.39, 3.66, 2.29, 2.88]
+const MIN = [6.33, 2.68, 3.52, 5.38, 2.6, 3.53, 2.54, 4.75, 3.98, 2.69, 3.34, 3.17]
+// Camelot wheel: number for each pitch class, for major (B) and minor (A).
+const CAM_MAJ = [8, 3, 10, 5, 12, 7, 2, 9, 4, 11, 6, 1]
+const CAM_MIN = [5, 12, 7, 2, 9, 4, 11, 6, 1, 8, 3, 10]
+const NAMES = ['C', 'C♯', 'D', 'E♭', 'E', 'F', 'F♯', 'G', 'A♭', 'A', 'B♭', 'B']
+
+/** Estimate musical key from a pitch-class energy profile (Goertzel over note frequencies). */
+function detectKey(ch, sr) {
+  const N = 8192, frames = 28, chroma = new Float64Array(12)
+  const hop = Math.max(N, Math.floor((ch.length - N) / frames))
+  for (let f = 0; f < frames; f++) {
+    const off = f * hop
+    if (off + N > ch.length) break
+    for (let midi = 36; midi < 84; midi++) { // C2..B5
+      const freq = 440 * Math.pow(2, (midi - 69) / 12)
+      const w = 2 * Math.PI * freq / sr, c = 2 * Math.cos(w)
+      let s1 = 0, s2 = 0
+      for (let i = 0; i < N; i += 2) { // every other sample is plenty below 1 kHz
+        const win = 0.5 - 0.5 * Math.cos(2 * Math.PI * i / N)
+        const s0 = ch[off + i] * win + c * s1 - s2
+        s2 = s1; s1 = s0
+      }
+      chroma[midi % 12] += Math.sqrt(Math.max(0, s1 * s1 + s2 * s2 - c * s1 * s2))
+    }
+  }
+  const corr = (prof, shift) => {
+    let ma = 0, mb = 0
+    for (let i = 0; i < 12; i++) { ma += chroma[(i + shift) % 12]; mb += prof[i] }
+    ma /= 12; mb /= 12
+    let n = 0, da = 0, db = 0
+    for (let i = 0; i < 12; i++) {
+      const x = chroma[(i + shift) % 12] - ma, y = prof[i] - mb
+      n += x * y; da += x * x; db += y * y
+    }
+    return n / Math.sqrt(da * db || 1)
+  }
+  let best = { r: -2, tonic: 0, minor: false }
+  for (let t = 0; t < 12; t++) {
+    const a = corr(MAJ, t), b = corr(MIN, t)
+    if (a > best.r) best = { r: a, tonic: t, minor: false }
+    if (b > best.r) best = { r: b, tonic: t, minor: true }
+  }
+  const num = best.minor ? CAM_MIN[best.tonic] : CAM_MAJ[best.tonic]
+  return { name: `${NAMES[best.tonic]}${best.minor ? 'm' : ''}`, camelot: `${num}${best.minor ? 'A' : 'B'}`, num, minor: best.minor, confidence: best.r }
+}
+
+/** Harmonic-mixing distance on the Camelot wheel: 0 = same, ~0.2 = neighbour/relative, 1 = clash. */
+export function keyClash(a, b) {
+  if (!a || !b) return 0.5
+  if (a.num === b.num && a.minor === b.minor) return 0
+  if (a.num === b.num) return 0.15 // relative major/minor
+  const d = Math.min((a.num - b.num + 12) % 12, (b.num - a.num + 12) % 12)
+  if (d === 1 && a.minor === b.minor) return 0.2
+  if (d === 2 && a.minor === b.minor) return 0.5
+  return 1
 }

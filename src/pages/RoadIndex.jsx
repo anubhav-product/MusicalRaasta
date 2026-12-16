@@ -2,8 +2,8 @@ import { Link } from 'react-router-dom'
 import { motion } from 'framer-motion'
 import { chapterThumbs, getRoad, hindiFor, typeFor } from '../lib/roads.js'
 import GodFigure from '../components/GodFigure.jsx'
-import apollo from '../assets/gods/apollo-lyre.webp'
-import slayer from '../assets/gods/python-slayer.webp'
+import apollo from '../assets/gods/god-apollo.webp'
+import hermes from '../assets/gods/god-hermes.webp'
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion.js'
 
 const rise = (reduced, i = 0) => ({
@@ -42,7 +42,7 @@ export default function RoadIndex({ roadId }) {
               </motion.div>
             </div>
             <motion.div {...rise(reduced, 2)} className="relative mx-auto h-[26rem] w-full max-w-md sm:h-[34rem]">
-              <GodFigure src={road.id === 'for-fun' ? slayer : apollo} alt={road.id === 'for-fun' ? 'A bronze Apollo in mid-stride' : 'A marble Apollo playing the lyre'} className="h-full w-full" />
+              <GodFigure src={road.id === 'for-fun' ? apollo : hermes} alt={road.id === 'for-fun' ? 'A god in gold armour' : 'A statue mended with gold'} sun={road.id !== 'for-fun'} className="h-full w-full" />
             </motion.div>
           </div>
         </div>

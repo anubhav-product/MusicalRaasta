@@ -5,7 +5,7 @@ import { useEffect, useRef } from 'react'
  * under it, a gold rim on the stone, and a tilt that eases toward the pointer with the
  * halo moving at a different depth so the figure appears to stand in front of it.
  */
-export default function GodFigure({ src, alt, className = '', sun = true, fade = false, depth = 1, still = false }) {
+export default function GodFigure({ src, alt, className = '', sun = true, fade = false, feather = false, depth = 1, still = false }) {
   const root = useRef(null)
 
   useEffect(() => {
@@ -31,7 +31,7 @@ export default function GodFigure({ src, alt, className = '', sun = true, fade =
   return (
     <div ref={root} className={`${/\b(absolute|fixed)\b/.test(className) ? '' : 'relative'} ${className}`} style={{ perspective: '900px' }}>
       <div className="absolute inset-0" style={{ transform: 'rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg))', transformStyle: 'preserve-3d' }}>
-        {sun && (
+        {sun && !feather && (
           <div aria-hidden className="absolute left-1/2 top-[44%] aspect-square w-[88%] rounded-full"
             style={{ transform: 'translate3d(calc(-50% + var(--sx,0px)), calc(-50% + var(--sy,0px)), -60px)',
               backgroundColor: '#ffc900',
@@ -43,7 +43,8 @@ export default function GodFigure({ src, alt, className = '', sun = true, fade =
           style={{
             transform: 'translateZ(30px)',
             filter: 'drop-shadow(0 28px 32px rgba(0,0,0,.7)) drop-shadow(0 0 2px rgba(255,214,64,.55))',
-            ...(fade ? { WebkitMaskImage: 'linear-gradient(180deg,#000 72%,transparent 100%)', maskImage: 'linear-gradient(180deg,#000 72%,transparent 100%)' } : null),
+            ...(feather ? { WebkitMaskImage: 'radial-gradient(ellipse 62% 60% at 50% 52%, #000 58%, transparent 100%)', maskImage: 'radial-gradient(ellipse 62% 60% at 50% 52%, #000 58%, transparent 100%)', filter: 'drop-shadow(0 0 18px rgba(255,201,0,.18))' } : null),
+            ...(fade && !feather ? { WebkitMaskImage: 'linear-gradient(180deg,#000 72%,transparent 100%)', maskImage: 'linear-gradient(180deg,#000 72%,transparent 100%)' } : null),
           }} />
       </div>
     </div>
