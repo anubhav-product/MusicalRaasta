@@ -68,15 +68,14 @@ function Roads({ reduced }) {
       <motion.h2 {...rise(reduced, 1)} className="mt-3 max-w-2xl font-sans-bold text-4xl font-extrabold tracking-tight sm:text-5xl">Whatever you’re feeling, there’s a road for it<Gold /></motion.h2>
       <div className="mt-10 grid gap-5 md:grid-cols-2">
         {Object.values(ROADS).map((road, i) => {
-          const hero = chapterThumbs(road.id, road.chapters[0].slug)[2] ?? chapterThumbs(road.id, road.chapters[0].slug)[0]
           const songs = road.chapters.reduce((n, c) => n + c.songs.length, 0)
           return (
             <motion.div key={road.id} {...rise(reduced, i)}>
               <Link to={road.base} state={{ direction: 'forward' }} className="group relative block overflow-hidden rounded-[2rem] border border-white/10 bg-white/[0.03]">
-                <div className="relative h-72 overflow-hidden">
-                  <img src={hero} alt="" className="h-full w-full object-cover transition duration-700 group-hover:scale-105" />
-                  <div className="absolute inset-0 bg-gradient-to-t from-ink via-ink/30 to-transparent" />
-                  <GodFigure src={road.id === 'for-fun' ? loud : within} alt="" sun={false} className="pointer-events-none absolute -bottom-6 right-4 h-[115%] w-[36%]" />
+                <div className="relative h-80 overflow-hidden">
+                  <div aria-hidden className="absolute inset-0" style={{ background: 'radial-gradient(ellipse 55% 80% at 74% 55%, rgba(255,201,0,.16), rgba(255,201,0,0) 70%)' }} />
+                  <span aria-hidden className="absolute -left-2 bottom-2 select-none font-sans-bold text-[9rem] font-extrabold leading-none tracking-tighter text-transparent [-webkit-text-stroke:1.5px_rgba(245,243,239,.10)]">{String(i + 1).padStart(2, '0')}</span>
+                  <GodFigure src={road.id === 'for-fun' ? loud : within} alt="" sun={false} className="pointer-events-none absolute bottom-0 right-3 h-[96%] w-[46%] transition duration-700 group-hover:scale-[1.03]" />
                   <span className="absolute left-5 top-5 rounded-full bg-gold px-3 py-1 text-[10px] font-bold uppercase tracking-[0.2em] text-ink">{road.tagline}</span>
                 </div>
                 <div className="p-7">
