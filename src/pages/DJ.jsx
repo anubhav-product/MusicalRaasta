@@ -1,5 +1,4 @@
 import { useCallback, useEffect, useMemo, useRef, useState } from 'react'
-import { Link } from 'react-router-dom'
 import { DJEngine } from '../dj/engine.js'
 import { AutoDJ, STYLES } from '../dj/autodj.js'
 import { LIBRARY } from '../dj/library.js'
@@ -104,7 +103,7 @@ function DeckPanel({ deck, other, engine, accent, tick, loading }) {
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <button className={btn} onClick={() => { deck.cuePress(); rerender() }}>Cue</button>
         <button className={btn} style={deck.playing ? { background: accent, color: '#000' } : undefined}
-          onClick={async () => { await engine.resume(); deck.playing ? deck.pause() : deck.play(); rerender() }}>
+          onClick={async () => { await engine.resume(); if (deck.playing) deck.pause(); else deck.play(); rerender() }}>
           {deck.playing ? 'Pause' : 'Play'}
         </button>
         <button className={btn} onClick={() => { if (other.info) { deck.syncTo(other.bpm); rerender() } }}>Sync</button>
@@ -136,8 +135,8 @@ function DeckPanel({ deck, other, engine, accent, tick, loading }) {
             onChange={(v) => { deck.setRate(v); rerender() }} onDouble={() => { deck.setRate(1); rerender() }} />
         </div>
         <div className="col-span-2 flex justify-center sm:col-span-1">
-          <Slider vertical label="Vol" min={0} max={1} step={0.01} value={deck.faderVal ?? 1} accent={accent}
-            onChange={(v) => { deck.faderVal = v; deck.setFader(v); rerender() }} />
+          <Slider vertical label="Vol" min={0} max={1} step={0.01} value={deck.faderVal} accent={accent}
+            onChange={(v) => { deck.setFader(v); rerender() }} />
         </div>
       </div>
     </section>
@@ -191,9 +190,8 @@ function Library({ onLoad, onQueue, queued }) {
  * With a set running the platters spin, light beams sweep behind him, the statue bobs on
  * the beat and an equaliser runs under the booth.
  */
-function Stage({ live, level, status, platterA, platterB }) {
-  const lv = Math.min(1, level * 1.5)
-  const Platter = ({ x, y, on }) => (
+function Platter({ x, y, on, lv }) {
+  return (
     <div className="absolute" style={{ left: `${x}%`, top: `${y}%`, width: '19.5%', transform: 'translate(-50%, -50%)' }} aria-hidden>
       <div style={{ transform: 'scaleY(0.3)' }}>
         <div className={`aspect-square rounded-full mix-blend-screen ${on ? 'platter-spin' : ''}`}
@@ -201,14 +199,18 @@ function Stage({ live, level, status, platterA, platterB }) {
       </div>
     </div>
   )
+}
+
+function Stage({ live, level, status, platterA, platterB }) {
+  const lv = Math.min(1, level * 1.5)
   return (
     <div className="relative mx-auto w-full max-w-xl">
       <div aria-hidden className={`beam-spin absolute left-1/2 top-[44%] aspect-square w-[150%] -translate-x-1/2 -translate-y-1/2 mix-blend-screen transition-opacity duration-700 ${live ? 'opacity-100' : 'opacity-0'}`}
         style={{ background: 'conic-gradient(from 0deg, rgba(255,201,0,0) 0 8%, rgba(255,201,0,.16) 12%, rgba(255,201,0,0) 17% 50%, rgba(255,201,0,.11) 56%, rgba(255,201,0,0) 62%)', maskImage: 'radial-gradient(circle, #000 18%, transparent 60%)', WebkitMaskImage: 'radial-gradient(circle, #000 18%, transparent 60%)' }} />
       <div className="relative" style={{ transform: live ? `translateY(${-lv * 6}px)` : 'none', transition: 'transform 90ms ease-out' }}>
         <img src={djStatue} alt="A marble statue working a DJ controller" className="block w-full" decoding="async" style={{ WebkitMaskImage: 'linear-gradient(180deg,#000 90%,transparent 100%)', maskImage: 'linear-gradient(180deg,#000 90%,transparent 100%)' }} />
-        <Platter x={15.3} y={86.2} on={platterA} />
-        <Platter x={75.5} y={86.7} on={platterB} />
+        <Platter x={15.3} y={86.2} on={platterA} lv={lv} />
+        <Platter x={75.5} y={86.7} on={platterB} lv={lv} />
       </div>
       <div aria-hidden className="mt-3 flex h-8 items-end justify-between gap-[3px] px-[6%]">
         {Array.from({ length: 36 }).map((_, i) => (
@@ -273,14 +275,19 @@ export default function DJ() {
   const [aiOn, setAiOn] = useState(false)
   const [level, setLevel] = useState(0)
   const ai = useRef(null)
+  const [dj, setDj] = useState(null) // the AutoDJ, as state so rendering never reads a ref
   const auto = useRef(false)
 
   useEffect(() => { if (isPlaying) toggle() }, []) // eslint-disable-line react-hooks/exhaustive-deps
 
+  const powering = useRef(false)
   const power = useCallback(async () => {
+    if (powering.current) return // a double-click must not create two engines
+    powering.current = true
     const e = new DJEngine()
     await e.resume()
     ai.current = new AutoDJ(e, LIBRARY, (ev) => setLog((l) => [ev, ...l].slice(0, 30)))
+    setDj(ai.current)
     if (new URLSearchParams(location.search).has('debug')) window.__dj = { engine: e, ai: ai.current } // for audio QA only
     setEngine(e)
   }, [])
@@ -299,7 +306,7 @@ export default function DJ() {
   useEffect(() => { if (ai.current) { ai.current.style = style; ai.current.setLength = setLen } }, [style, setLen, engine])
 
   const startAI = useCallback(async () => { setAiOn(true); await ai.current.start(style) }, [style])
-  const stopAI = () => { ai.current?.stop(); setAiOn(false) }
+  const stopAI = () => { ai.current?.stop({ silence: true }); setAiOn(false) }
 
   // The Master DJ runs by itself: entering the booth in this mode starts the set at once.
   useEffect(() => {
@@ -325,7 +332,7 @@ export default function DJ() {
   const pickMode = async (m) => {
     setMode(m)
     if (!ai.current) return
-    if (m === 'manual') { if (aiOn) stopAI(); return }
+    if (m === 'manual') { if (aiOn) { ai.current.stop(); setAiOn(false) } return } // the music carries on under your control
     if (m === 'master') { ai.current.queue = []; ai.current.refresh(); if (!aiOn) await startAI() }
   }
 
@@ -351,7 +358,6 @@ export default function DJ() {
   }
 
   const [a, b] = engine?.decks ?? []
-  const dj = ai.current
   const queue = dj?.queue ?? []
   const queued = new Set(queue.map((t) => t.trackId))
   const live = engine && (a.playing || b.playing)
@@ -499,7 +505,7 @@ export default function DJ() {
           <div className="mt-4 flex items-center gap-4 rounded-2xl border border-white/10 bg-white/[0.03] px-4 py-3">
             <span className="text-[10px] uppercase tracking-[0.24em] text-white/45">Level</span>
             <div className="h-2 flex-1 overflow-hidden rounded-full bg-white/10"><div className="h-full rounded-full bg-gradient-to-r from-emerald-400 via-yellow-300 to-red-500" style={{ width: `${Math.min(100, level * 140)}%` }} /></div>
-            <div className="w-32"><Slider label="Master" value={engine.master.gain.value} max={1.2} accent="#f5f3ef" onChange={(v) => { engine.setMaster(v); setTick((n) => n + 1) }} /></div>
+            <div className="w-32"><Slider label="Master" value={engine.masterVal} max={1.2} accent="#f5f3ef" onChange={(v) => { engine.setMaster(v); setTick((n) => n + 1) }} /></div>
           </div>
         </div>
 

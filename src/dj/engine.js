@@ -9,7 +9,7 @@ const db = (x) => Math.pow(10, x / 20)
 
 /** Decoded audio + analysis for recently used tracks, so a repeat load is instant. */
 const CACHE = new Map()
-const CACHE_MAX = 16
+const CACHE_MAX = 10 // each entry holds a decoded 30 s stereo buffer (~11 MB)
 
 /** Fetch + decode + analyse a track once; concurrent callers for the same track share one job. */
 const PENDING = new Map()
@@ -22,6 +22,7 @@ async function getAnalyzed(ctx, track) {
     const res = await fetch(track.previewUrl)
     const data = await res.arrayBuffer()
     const buffer = await ctx.decodeAudioData(data)
+    await new Promise((r) => setTimeout(r, 0)) // let queued ramps/UI run before the heavy analysis
     const entry = { ctx, buffer, info: analyze(buffer) }
     CACHE.set(track.trackId, entry)
     if (CACHE.size > CACHE_MAX) CACHE.delete(CACHE.keys().next().value)
@@ -72,6 +73,7 @@ class Deck {
     this.kill = { low: false, mid: false, high: false }
     this.duck = { low: false, mid: false, high: false }
     this.filterPos = 0.5
+    this.faderVal = 1
   }
 
   get bpm() { return this.info ? this.info.bpm * this.rate : 0 }
@@ -87,13 +89,15 @@ class Deck {
     return Math.min(p, this.duration)
   }
 
-  async load(track) {
+  async load(track, entry) {
     this.stop()
     this.track = track
     this.buffer = null
     this.info = null
-    const entry = await getAnalyzed(this.ctx, track)
-    this.buffer = entry.buffer; this.info = entry.info
+    const tok = (this._tok = (this._tok ?? 0) + 1)
+    const got = entry ?? (await getAnalyzed(this.ctx, track))
+    if (tok !== this._tok) return null // a newer load superseded this one — never put the wrong track on the deck
+    this.buffer = got.buffer; this.info = got.info
     this.cue = this.info.firstBeat
     // loudness-match every track to the same level so nothing jumps in volume on a swap
     this.trim.gain.value = clamp(0.2 / Math.max(this.info.rms, 0.02), 0.5, 2.2)
@@ -105,7 +109,7 @@ class Deck {
   }
 
   setDelayTime() {
-    if (this.bpm) this.delay.delayTime.value = clamp((60 / this.bpm) * 0.75, 0.05, 1.9) // dotted eighth
+    if (this.bpm) glide(this.ctx, this.delay.delayTime, clamp((60 / this.bpm) * 0.75, 0.05, 1.9), 0.08) // dotted eighth; glided so a running echo never warbles
   }
 
   play(from, when) {
@@ -138,6 +142,7 @@ class Deck {
     this.offset = this.position
     this.playing = false
     try { this.src.onended = null; this.src.stop() } catch { /* already stopped */ }
+    try { this.prev?.stop() } catch { /* already stopped */ }
   }
   stop() { this.pause(); this.offset = this.cue }
 
@@ -218,6 +223,7 @@ class Deck {
     }
     g.gain.setValueAtTime(0, at); g.gain.linearRampToValueAtTime(1, at + FADE)
     src.start(at, start)
+    this.prev = old
     this.src = src; this.sg = g
     this.offset = start
     this.startedAt = at
@@ -265,7 +271,7 @@ class Deck {
     f.Q.value = 1.0
   }
   setEcho(v) { this.echo = v; glide(this.ctx, this.wet.gain, v * 0.9, 0.08); glide(this.ctx, this.fb.gain, 0.25 + v * 0.45, 0.08) }
-  setFader(v) { glide(this.ctx, this.fader.gain, v, 0.03) }
+  setFader(v) { this.faderVal = v; glide(this.ctx, this.fader.gain, v, 0.03) }
   setTrim(v) { this.trim.gain.value = v }
 }
 
@@ -278,6 +284,8 @@ export class DJEngine {
     const Ctx = window.AudioContext || window.webkitAudioContext
     this.ctx = new Ctx()
     this.master = this.ctx.createGain()
+    this.masterVal = 0.85 // headroom: a loud blend of two tracks must not hit the ceiling
+    this.master.gain.value = this.masterVal
     this.limiter = this.ctx.createDynamicsCompressor()
     const L = this.limiter
     L.threshold.value = -8; L.knee.value = 6; L.ratio.value = 12; L.attack.value = 0.004; L.release.value = 0.2
@@ -300,8 +308,7 @@ export class DJEngine {
   _tick = (now) => {
     this.tasks = this.tasks.filter((t) => {
       const k = clamp((now - t.t0) / t.ms, 0, 1)
-      t.fn(t.ease ? t.ease(k) : k, k)
-      if (k >= 1) t.done?.()
+      try { t.fn(t.ease ? t.ease(k) : k, k); if (k >= 1) t.done?.() } catch (err) { console.error('DJ ramp failed', err); return false } // one bad task must not stop the rest
       return k < 1
     })
   }
@@ -315,11 +322,11 @@ export class DJEngine {
     glide(this.ctx, this.decks[0].xf.gain, Math.cos(this.cross * Math.PI / 2), 0.03)
     glide(this.ctx, this.decks[1].xf.gain, Math.cos((1 - this.cross) * Math.PI / 2), 0.03)
   }
-  setMaster(v) { this.master.gain.value = v }
+  setMaster(v) { this.masterVal = v; glide(this.ctx, this.master.gain, v, 0.02) }
   async resume() { if (this.ctx.state !== 'running') await this.ctx.resume() }
 
   level() {
-    const a = new Uint8Array(this.meter.fftSize)
+    const a = (this._lv ??= new Uint8Array(this.meter.fftSize))
     this.meter.getByteTimeDomainData(a)
     let m = 0
     for (const v of a) m = Math.max(m, Math.abs(v - 128))
@@ -328,6 +335,7 @@ export class DJEngine {
   destroy() {
     clearInterval(this._timer)
     this.decks.forEach((d) => d.pause())
+    for (const [k, v] of CACHE) if (v.ctx === this.ctx) CACHE.delete(k) // free this session's decoded audio
     this.ctx.close()
   }
 }

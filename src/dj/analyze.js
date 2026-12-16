@@ -82,6 +82,7 @@ export function analyze(buffer) {
   let hookIdx = 0, hookScore = -1
   const usable = Math.max(1, phraseE.length - 1)
   for (let k = 0; k < usable; k++) {
+    if (buffer.duration - (firstBeat + k * plen) < 10 && k > 0) break // leave at least ~10 s of music after the hook
     const sc = phraseE[k] + 0.7 * (phraseE[k + 1] ?? phraseE[k])
     if (sc > hookScore) { hookScore = sc; hookIdx = k }
   }

@@ -100,6 +100,10 @@ export class AutoDJ {
     this.phrase = 0
     this.lastHopAt = 0
     this.cur = null
+    this.exitPhrase = null
+    this.eta = null
+    this.planStyle = null
+    this.transitioning = false
     this.setLength = 0 // seconds each track is allowed to run before the blend begins
     this.liveSince = 0
   }
@@ -109,14 +113,17 @@ export class AutoDJ {
 
   async start(style = 'auto', seed) {
     await this.e.resume()
+    clearInterval(this.timer)
     this.style = style
     this.on = true
     this.step = 0
+    this.next = null
+    this.transitioning = false
     this.played.clear()
     const d = this.e.decks[this.live]
     this.e.setCross(this.live)
     this.say('Starting the set', seed ? `Opening with ${seed.title}.` : 'Choosing an opener from the warm-up end of the library.')
-    if (!d.track || d.track !== seed) await d.load(seed ?? this.pick(null, 0, 1)[0])
+    if (!d.track || d.track !== seed) await d.load(seed ?? this.pick(null, ARC[0], 1)[0])
     d.play(d.info.hookStart ?? d.info.firstBeat)
     this.liveSince = this.e.ctx.currentTime
     this.played.add(d.track.trackId)
@@ -124,10 +131,15 @@ export class AutoDJ {
     this.prepare()
   }
 
-  stop() {
+  /** Stop mixing. With `silence`, fade both decks out and pause them (the Stop button); without, the music carries on under manual control. */
+  stop({ silence = false } = {}) {
     this.on = false
     clearInterval(this.timer)
     this.e.clearTasks()
+    if (silence) {
+      this.e.decks.forEach((d) => d.setFader(0))
+      setTimeout(() => this.e.decks.forEach((d) => { d.pause(); d.loop = null; d.setFader(1); d.setEcho(0); d.setFilter(0.5) }), 350)
+    }
   }
 
   /** The AI learns from what you do: skips count against a stop and an artist, queued picks for them. */
@@ -236,19 +248,20 @@ export class AutoDJ {
       const cands = picked ? [picked] : this.pick(cur.track, target, 8)
       // Scout every candidate at once (fetch and decode run in parallel), then judge them from the
       // analysis. Doing this one by one took longer than a short clip lasts and could leave silence.
-      const scouted = (await Promise.allSettled(cands.map((t) => this.e.analyze(t).then((en) => ({ t, info: en.info }))))).filter((r) => r.status === 'fulfilled').map((r) => r.value)
+      const scouted = (await Promise.allSettled(cands.map((t) => this.e.analyze(t).then((en) => ({ t, info: en.info, en }))))).filter((r) => r.status === 'fulfilled').map((r) => r.value)
       if (!scouted.length) throw new Error('none of the candidates could be loaded')
       let best = null
-      for (const { t, info } of scouted) {
+      for (const { t, info, en } of scouted) {
         const gap = tempoGap(cur.bpm, info.bpm)
         const e = energyOf(info)
         const clash = keyClash(cur.info?.key, info.key)
         const loud = Math.abs(Math.log((cur.info?.rms || 0.1) / Math.max(info.rms, 0.01))) // very different loudness = a different mastering era
         const score = gap * 14 + Math.abs(e - target) * 1.5 + clash * 1.4 + Math.min(loud, 1.2) * 0.5 + (info.rms < 0.03 ? 2 : 0)
-        if (!best || score < best.score) best = { t, score, gap, e, clash }
+        if (!best || score < best.score) best = { t, score, gap, e, clash, en }
       }
       const idle = this.idleDeck
-      if (idle.track !== best.t) await idle.load(best.t)
+      if (idle.track !== best.t || !idle.info) await idle.load(best.t, best.en)
+      if (!idle.info) throw new Error('the chosen track was superseded')
       const locked = idle.syncTo(cur.bpm)
       this.next = { ...best, info: idle.info, curE: energyOf(cur.info), fromQueue: !!picked, locked }
       this.say(
@@ -374,8 +387,8 @@ export class AutoDJ {
     const out = this.liveDeck
     const inn = this.idleDeck
     const n = this.next
+    const forced = !!(this.force?.style && this.force.style !== 'auto')
     this.transitioning = true
-    this.cur = { out, inn, t0: this.e.ctx.currentTime, T }
     this.force = null
     if (n.fromQueue) this.queue.shift()
     this.next = null
@@ -396,7 +409,10 @@ export class AutoDJ {
       when = e.ctx.currentTime + left + (style === 'drop' ? Math.max(0, Math.floor((T - left) / phraseReal)) * phraseReal : 0)
     }
     this.exitPhrase = null
-    inn.syncTo(out.bpm)
+    // re-check the beat lock against the tempo the live deck has right now (it may still be easing home)
+    const lockedNow = inn.syncTo(out.bpm)
+    if (!lockedNow && !forced && style !== 'echo' && style !== 'fade') { style = 'echo'; T = clamp(STYLES.echo.beats * (60 / out.bpm), 4, 14) }
+    this.cur = { out, inn, t0: this.e.ctx.currentTime, T }
     inn.setFader(1); inn.setEq('low', 0); inn.setEq('mid', 0); inn.setEq('high', 0)
     const from = this.live
     const x = (k) => (from === 0 ? k : 1 - k)
