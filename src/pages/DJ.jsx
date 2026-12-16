@@ -223,7 +223,7 @@ function Stage({ live, level, status, platterA, platterB }) {
 }
 
 const MODES = [
-  { id: 'master', god: 'Apollo', name: 'AI Master DJ', line: 'Pick a vibe. It runs the night — and never stops.', img: apollo },
+  { id: 'master', god: 'Apollo', name: 'AI Master DJ', line: 'It picks the vibe, matches the songs and runs the night — and never stops.', img: apollo },
   { id: 'copilot', god: 'Athena', name: 'Co-Pilot', line: 'You choose what’s next. The AI blends it in.', img: athena },
   { id: 'manual', god: 'Hermes', name: 'Manual', line: 'Both decks, every knob. Your hands.', img: hermes },
 ]
@@ -361,7 +361,7 @@ export default function DJ() {
 
   if (!engine) {
     return (
-      <main className="mx-auto grid max-w-7xl items-center gap-10 px-5 py-14 sm:px-8 lg:min-h-[calc(100svh-4rem)] lg:grid-cols-2">
+      <main className="mx-auto grid max-w-7xl items-center gap-10 overflow-x-clip px-5 py-14 sm:px-8 lg:min-h-[calc(100svh-4rem)] lg:grid-cols-2">
         <div>
           <p className="flex items-center gap-3 text-[11px] font-semibold uppercase tracking-[0.3em] text-white/70">The booth <span className="h-1 w-8 rounded-full bg-[#ffc900]" /></p>
           <h1 className="mt-5 font-sans-bold text-6xl font-extrabold leading-[0.95] tracking-[-0.035em] sm:text-7xl">DJ Studio<span className="text-[#ffc900]">.</span></h1>
@@ -388,9 +388,10 @@ export default function DJ() {
         </form>
         {promptMsg && <p className="mt-2 text-xs leading-relaxed text-white/50" role="status">{promptMsg}</p>}
       </div>
-      <p className="mt-6 text-[10px] font-semibold uppercase tracking-[0.26em] text-white/45">Choose the vibe</p>
-      <div className="mt-3 flex flex-wrap gap-2">
-        <button onClick={() => chooseVibe('all')} className={pill(!vibe.length)}>All night</button>
+      <p className="mt-6 text-[10px] font-semibold uppercase tracking-[0.26em] text-white/45">Vibe — or choose your own</p>
+      <div className="mt-3 flex flex-wrap items-center gap-2">
+        <button onClick={() => chooseVibe('all')} className={pill(!vibe.length)}>✦ AI picks the vibe</button>
+        {!vibe.length && dj?.vibe && <span className="text-xs text-white/50">now: <b className="text-[#ffc900]">{dj.vibeName(dj.vibe)}</b></span>}
       </div>
       {['within-you', 'for-fun'].map((r) => (
         <div key={r} className="mt-4">
@@ -486,7 +487,7 @@ export default function DJ() {
 
   const cur = MODES.find((m) => m.id === mode)
   return (
-    <main className="mx-auto max-w-7xl px-5 pb-20 pt-8 sm:px-8">
+    <main className="mx-auto max-w-7xl overflow-x-clip px-5 pb-20 pt-8 sm:px-8">
       <ModeCards mode={mode} onPick={pickMode} />
 
       <div className="mt-8 grid items-start gap-8 lg:grid-cols-[0.9fr_1.1fr]">

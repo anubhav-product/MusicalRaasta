@@ -82,7 +82,11 @@ export class AutoDJ {
     this.played = new Set()
     this.next = null
     this.taste = (() => { try { return JSON.parse(localStorage.getItem('raasta-dj-taste') || '{}') } catch { return {} } })()
-    this.segment = null // Set of chapter slugs the AI may draw from; null = the whole library
+    this.segment = null // Set of chapter slugs the human chose; null = the AI chooses the vibe
+    this.vibe = null // the stop the AI is currently focused on (AI-chosen mode)
+    this.vibeTracks = 0 // how many tracks it has stayed on this vibe
+    this.recentArtists = []
+    this.energyOf = (() => { const m = new Map(), c = new Map(); for (const t of this.lib) { m.set(t.chapterSlug, (m.get(t.chapterSlug) ?? 0) + (t.moodEnergy ?? 0.5)); c.set(t.chapterSlug, (c.get(t.chapterSlug) ?? 0) + 1) } return new Map([...m].map(([k, v]) => [k, v / c.get(k)])) })()
     this.queue = [] // tracks the human has chosen to play next, in order
     this.force = null // {style} when the human presses Blend/Drop now
     this.dirty = false
@@ -133,8 +137,35 @@ export class AutoDJ {
   /** Choose the vibe: the chapter slugs the AI draws from (empty/null = everything). */
   setSegment(slugs) {
     this.segment = slugs && slugs.length ? new Set(slugs) : null
-    this.say('Vibe changed', this.segment ? `Now drawing from ${this.segment.size} stop${this.segment.size > 1 ? 's' : ''}.` : 'Now drawing from the whole library.')
+    this.vibe = null; this.vibeTracks = 0
+    this.say('Vibe changed', this.segment ? `You chose ${this.segment.size} stop${this.segment.size > 1 ? 's' : ''}; I’ll stay inside ${this.segment.size > 1 ? 'them' : 'it'}.` : 'Over to me — I’ll choose the vibe and move it as the night builds.')
     this.refresh()
+  }
+
+  vibeName(slug) { return this.lib.find((t) => t.chapterSlug === slug)?.chapterName ?? slug }
+
+  /**
+   * AI-chosen vibe. It opens on the mood that suits the hour (late night → quiet, evening →
+   * lively), then moves to the stop whose energy fits where the night is going, staying a few
+   * tracks on each so the music stays coherent instead of hopping around.
+   */
+  steerVibe(target) {
+    const slugs = [...this.energyOf.keys()]
+    const nearest = (e, skip) => slugs.filter((x) => x !== skip).sort((a, b) => Math.abs(this.energyOf.get(a) - e) - Math.abs(this.energyOf.get(b) - e))[0]
+    if (!this.vibe) {
+      const h = new Date().getHours()
+      const start = h >= 22 || h < 5 ? 0.25 : h < 11 ? 0.5 : h < 17 ? 0.55 : 0.7
+      this.vibe = nearest(start + (Math.random() - 0.5) * 0.12)
+      this.vibeTracks = 0
+      this.say(`Vibe: ${this.vibeName(this.vibe)}`, `Opening on ${this.vibeName(this.vibe)} — it suits ${h >= 22 || h < 5 ? 'the late hour' : h < 11 ? 'the morning' : h < 17 ? 'the afternoon' : 'the evening'}.`)
+    } else if (this.vibeTracks >= 3 && Math.abs(this.energyOf.get(this.vibe) - target) > 0.15) {
+      const nx = nearest(target, this.vibe)
+      this.say(`Vibe: ${this.vibeName(nx)}`, `The night is ${target > this.energyOf.get(this.vibe) ? 'building' : 'settling'}, so I’m moving from ${this.vibeName(this.vibe)} to ${this.vibeName(nx)}.`)
+      this.vibe = nx; this.vibeTracks = 0
+    }
+    // draw from the chosen vibe plus its closest neighbour in energy, for variety without whiplash
+    const pool = new Set([this.vibe, nearest(this.energyOf.get(this.vibe), this.vibe)])
+    return pool
   }
 
   enqueue(track, learn = true) {
@@ -164,13 +195,15 @@ export class AutoDJ {
   say(title, detail) { this.log?.({ title, detail, t: Date.now() }) }
 
   pick(cur, target, n = 6) {
-    const inSeg = (t) => !this.segment || this.segment.has(t.chapterSlug)
+    const vibePool = this.segment ? null : this.steerVibe(target)
+    const inSeg = (t) => (this.segment ? this.segment.has(t.chapterSlug) : vibePool.has(t.chapterSlug))
     let pool = this.lib.filter((t) => inSeg(t) && !this.played.has(t.trackId))
     if (pool.length < 4) { // heard most of this vibe: start the rotation again, never stop
       this.played.clear(); if (this.liveDeck.track) this.played.add(this.liveDeck.track.trackId)
       pool = this.lib.filter((t) => inSeg(t) && !this.played.has(t.trackId))
     }
     if (!pool.length) pool = this.lib.filter((t) => !this.played.has(t.trackId))
+    const recent = new Set(this.recentArtists)
     const scored = pool.map((t) => {
       let s = Math.random() * 0.35 // a human has taste; ties shouldn't be deterministic
       if (cur) {
@@ -179,6 +212,8 @@ export class AutoDJ {
         if (t.chapterSlug === cur.chapterSlug) s -= 0.2
       }
       s += Math.abs((t.moodEnergy ?? 0.5) - target) * 1.2
+      if (recent.has(t.artist)) s += 2 // no artist twice inside a few tracks
+      if (!this.segment && t.chapterSlug === this.vibe) s -= 0.4 // stay with the chosen vibe
       s -= this.tasteOf(t) * 0.6
       return { t, s }
     })
@@ -193,7 +228,7 @@ export class AutoDJ {
       const cur = this.liveDeck
       const target = ARC[(this.step + 1) % ARC.length]
       const picked = this.queue[0]
-      const cands = picked ? [picked] : this.pick(cur.track, target, 6)
+      const cands = picked ? [picked] : this.pick(cur.track, target, 8)
       let best = null
       for (const t of cands) {
         const idle = this.idleDeck
@@ -201,7 +236,8 @@ export class AutoDJ {
         const gap = tempoGap(cur.bpm, idle.info.bpm)
         const e = energyOf(idle.info)
         const clash = keyClash(cur.info?.key, idle.info.key)
-        const score = gap * 14 + Math.abs(e - target) * 1.5 + clash * 1.4
+        const loud = Math.abs(Math.log((cur.info?.rms || 0.1) / Math.max(idle.info.rms, 0.01))) // very different loudness = a different mastering era
+        const score = gap * 14 + Math.abs(e - target) * 1.5 + clash * 1.4 + Math.min(loud, 1.2) * 0.5 + (idle.info.rms < 0.03 ? 2 : 0)
         if (!best || score < best.score) best = { t, score, gap, e, clash }
         if (gap < 0.03 && Math.abs(e - target) < 0.2 && clash <= 0.2) { best = { t, score, gap, e, clash }; break }
       }
@@ -390,6 +426,8 @@ export class AutoDJ {
     this.live = inn === this.e.decks[0] ? 0 : 1
     this.e.setCross(this.live)
     this.played.add(inn.track.trackId)
+    this.recentArtists = [inn.track.artist, ...this.recentArtists].slice(0, 4)
+    if (!this.segment) this.vibeTracks++
     this.step++
     this.transitioning = false
     this.cur = null
