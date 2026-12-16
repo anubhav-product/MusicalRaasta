@@ -1,6 +1,6 @@
 import { useEffect } from 'react'
 import { Outlet, useLocation } from 'react-router-dom'
-import { motion, AnimatePresence } from 'framer-motion'
+import { motion } from 'framer-motion'
 import { usePrefersReducedMotion } from '../hooks/usePrefersReducedMotion.js'
 import { SiteFooter, SiteNav } from './SiteChrome.jsx'
 
@@ -23,20 +23,17 @@ export default function JourneyShell() {
         Skip to content
       </a>
       {!immersive && <SiteNav />}
-      <AnimatePresence mode="wait" initial={false}>
-        <motion.div
-          id="journey-main"
-          tabIndex={-1}
-          key={pathname}
-          initial={{ opacity: 0, y: reduced ? 0 : 10 }}
-          animate={{ opacity: 1, y: 0, transition: { duration: 0.35, ease: [0.22, 1, 0.36, 1] } }}
-          exit={{ opacity: 0, transition: { duration: 0.15 } }}
-          className="relative min-h-svh outline-none"
-        >
-          <Outlet />
-          {!immersive && <SiteFooter />}
-        </motion.div>
-      </AnimatePresence>
+      <motion.div
+        id="journey-main"
+        tabIndex={-1}
+        key={pathname}
+        initial={{ opacity: 0, y: reduced ? 0 : 14, filter: reduced ? 'none' : 'blur(6px)' }}
+        animate={{ opacity: 1, y: 0, filter: 'blur(0px)', transition: { duration: 0.6, ease: [0.22, 1, 0.36, 1] } }}
+        className="relative min-h-svh outline-none"
+      >
+        <Outlet />
+        {!immersive && <SiteFooter />}
+      </motion.div>
     </div>
   )
 }

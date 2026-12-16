@@ -1,5 +1,7 @@
 import { analyze } from './analyze.js'
 
+/** Glide a parameter to a value instead of stepping it, so per-frame moves never click. */
+const glide = (ctx, param, v, tc = 0.04) => param.setTargetAtTime(v, ctx.currentTime, tc)
 const clamp = (v, a, b) => Math.min(b, Math.max(a, v))
 function bq(ctx, type, f, q = 1) { const n = ctx.createBiquadFilter(); n.type = type; n.frequency.value = f; n.Q.value = q; return n }
 function an(ctx, n) { const a = ctx.createAnalyser(); a.fftSize = n; return a }
@@ -211,7 +213,7 @@ class Deck {
 
   applyEq() {
     const g = (band) => (this.kill[band] ? -48 : this.eq[band])
-    this.low.gain.value = g('low'); this.mid.gain.value = g('mid'); this.high.gain.value = g('high')
+    glide(this.ctx, this.low.gain, g('low'), 0.18); glide(this.ctx, this.mid.gain, g('mid'), 0.18); glide(this.ctx, this.high.gain, g('high'), 0.18)
   }
   setEq(band, v) { this.eq[band] = v; this.applyEq() }
   setKill(band, on) { this.kill[band] = on; this.applyEq() }
@@ -221,11 +223,13 @@ class Deck {
     this.filterPos = pos
     const f = this.filter
     if (Math.abs(pos - 0.5) < 0.03) { f.type = 'allpass'; return }
-    if (pos < 0.5) { f.type = 'lowpass'; f.frequency.value = 80 * Math.pow(250, pos * 2) ; f.Q.value = 1.2 }
-    else { f.type = 'highpass'; f.frequency.value = 20 * Math.pow(250, (pos - 0.5) * 2); f.Q.value = 1.2 }
+    const type = pos < 0.5 ? 'lowpass' : 'highpass'
+    if (f.type !== type) { f.type = type; f.frequency.value = type === 'lowpass' ? 20000 : 20 } // enter from the open end
+    glide(this.ctx, f.frequency, pos < 0.5 ? 80 * Math.pow(250, pos * 2) : 20 * Math.pow(250, (pos - 0.5) * 2), 0.06)
+    f.Q.value = 1.0
   }
-  setEcho(v) { this.echo = v; this.wet.gain.value = v * 0.9; this.fb.gain.value = 0.25 + v * 0.45 }
-  setFader(v) { this.fader.gain.value = v }
+  setEcho(v) { this.echo = v; glide(this.ctx, this.wet.gain, v * 0.9, 0.08); glide(this.ctx, this.fb.gain, 0.25 + v * 0.45, 0.08) }
+  setFader(v) { glide(this.ctx, this.fader.gain, v, 0.03) }
   setTrim(v) { this.trim.gain.value = v }
 }
 
@@ -265,8 +269,8 @@ export class DJEngine {
   /** Equal-power crossfade: constant perceived loudness across the whole travel. */
   setCross(x) {
     this.cross = clamp(x, 0, 1)
-    this.decks[0].xf.gain.value = Math.cos(this.cross * Math.PI / 2)
-    this.decks[1].xf.gain.value = Math.cos((1 - this.cross) * Math.PI / 2)
+    glide(this.ctx, this.decks[0].xf.gain, Math.cos(this.cross * Math.PI / 2), 0.03)
+    glide(this.ctx, this.decks[1].xf.gain, Math.cos((1 - this.cross) * Math.PI / 2), 0.03)
   }
   setMaster(v) { this.master.gain.value = v }
   async resume() { if (this.ctx.state !== 'running') await this.ctx.resume() }

@@ -5,7 +5,7 @@ import { useEffect, useRef } from 'react'
  * under it, a gold rim on the stone, and a tilt that eases toward the pointer with the
  * halo moving at a different depth so the figure appears to stand in front of it.
  */
-export default function GodFigure({ src, alt, className = '', sun = true, fade = false, feather = false, depth = 1, still = false }) {
+export default function GodFigure({ src, alt, className = '', sun = true, fade = false, soft = false, depth = 1, still = false }) {
   const root = useRef(null)
 
   useEffect(() => {
@@ -31,20 +31,20 @@ export default function GodFigure({ src, alt, className = '', sun = true, fade =
   return (
     <div ref={root} className={`${/\b(absolute|fixed)\b/.test(className) ? '' : 'relative'} ${className}`} style={{ perspective: '900px' }}>
       <div className="absolute inset-0" style={{ transform: 'rotateX(var(--rx,0deg)) rotateY(var(--ry,0deg))', transformStyle: 'preserve-3d' }}>
-        {sun && !feather && (
-          <div aria-hidden className="absolute left-1/2 top-[44%] aspect-square w-[88%] rounded-full"
+        {sun && (
+          <div aria-hidden className="absolute left-1/2 top-[46%] aspect-square w-[84%] rounded-full"
             style={{ transform: 'translate3d(calc(-50% + var(--sx,0px)), calc(-50% + var(--sy,0px)), -60px)',
-              backgroundColor: '#ffc900',
-              backgroundImage: `url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='.9' numOctaves='3' seed='4'/%3E%3CfeColorMatrix values='0 0 0 0 .35 0 0 0 0 .25 0 0 0 0 0 0 0 0 1.6 -.55'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"), radial-gradient(circle at 35% 30%, #ffe066 0%, #ffc900 48%, #e8aa00 100%)`,
-              boxShadow: '0 0 90px rgba(255,201,0,.28)' }} />
+              border: '2px solid rgba(255,201,0,.85)',
+              background: 'radial-gradient(circle at 50% 45%, rgba(255,201,0,.20) 0%, rgba(255,201,0,.07) 55%, rgba(255,201,0,0) 72%)',
+              boxShadow: '0 0 60px rgba(255,201,0,.28), inset 0 0 50px rgba(255,201,0,.12)' }} />
         )}
         <img src={src} alt={alt} draggable="false"
           className="absolute inset-0 h-full w-full object-contain object-bottom"
           style={{
             transform: 'translateZ(30px)',
-            filter: 'drop-shadow(0 28px 32px rgba(0,0,0,.7)) drop-shadow(0 0 2px rgba(255,214,64,.55))',
-            ...(feather ? { WebkitMaskImage: 'radial-gradient(ellipse 62% 60% at 50% 52%, #000 58%, transparent 100%)', maskImage: 'radial-gradient(ellipse 62% 60% at 50% 52%, #000 58%, transparent 100%)', filter: 'drop-shadow(0 0 18px rgba(255,201,0,.18))' } : null),
-            ...(fade && !feather ? { WebkitMaskImage: 'linear-gradient(180deg,#000 72%,transparent 100%)', maskImage: 'linear-gradient(180deg,#000 72%,transparent 100%)' } : null),
+            filter: 'drop-shadow(0 26px 30px rgba(0,0,0,.75)) drop-shadow(0 0 1px rgba(255,214,64,.6))',
+            ...(soft ? { WebkitMaskImage: 'linear-gradient(90deg,transparent,#000 16%,#000 84%,transparent), linear-gradient(180deg,#000 70%,transparent 100%)', maskImage: 'linear-gradient(90deg,transparent,#000 16%,#000 84%,transparent), linear-gradient(180deg,#000 70%,transparent 100%)', WebkitMaskComposite: 'source-in', maskComposite: 'intersect' } : null),
+            ...(fade && !soft ? { WebkitMaskImage: 'linear-gradient(180deg,#000 72%,transparent 100%)', maskImage: 'linear-gradient(180deg,#000 72%,transparent 100%)' } : null),
           }} />
       </div>
     </div>

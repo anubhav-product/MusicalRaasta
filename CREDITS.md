@@ -172,3 +172,4 @@ Cut-out and toned for this site; sources are public domain or CC0 (no attributio
 - **Apollo the Python-Slayer, attributed to Praxiteles** (Cleveland Museum of Art, 2004.30) — Wikimedia Commons, CC0.
 - The neon-glasses bust, DJ statue and sunglasses statue on the home, DJ and end pages were supplied by the site owner.
 - The gold-armoured god, the winged-helmet portrait and the gold-mended bust (Apollo, Athena and Hermes on the DJ page and home) were supplied by the site owner.
+- The Slayer (winged god with sword), the galaxy-faced bust (Within You) and the crowned god with golden staff (For Fun) were also supplied by the site owner.

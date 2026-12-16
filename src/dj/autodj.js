@@ -238,13 +238,13 @@ export class AutoDJ {
     if (!this.next) { if (!this.busy && Date.now() >= this.retryAt) this.prepare(); return }
 
     // The live track ran out (or never started): go straight to the next one.
-    if (!out.playing) { this.transition('blend', 3); return }
+    if (!out.playing) { this.transition('blend', 4); return }
 
     const style = this.force?.style && this.force.style !== 'auto' ? this.force.style : this.chooseStyle(this.next)
     const spec = STYLES[style]
     const beatSec = 60 / out.bpm
     const remaining = (out.duration - out.position) / out.rate
-    const T = out.loop ? clamp(spec.beats * beatSec, 4, 14) : clamp(Math.min(spec.beats * beatSec, remaining - 0.8), 3, 12)
+    const T = out.loop ? clamp(spec.beats * beatSec, 8, 18) : clamp(Math.min(spec.beats * beatSec, remaining - 0.8), 4, 14)
     const elapsed = now - this.liveSince
 
     // A 30-second clip is stretched the way a DJ stretches a short loop: lock a phrase,
@@ -313,7 +313,7 @@ export class AutoDJ {
 
     this.say(`${STYLES[style].label}`, `${STYLES[style].inspired}. ${Math.round(T)}s across ${Math.round(out.bpm)} BPM.`)
 
-    const ease = (k) => k * k * (3 - 2 * k)
+    const ease = (k) => k * k * k * (k * (k * 6 - 15) + 10) // smootherstep: no kink at either end
     if (style === 'emotive') {
       inn.setFilter(0.85); inn.setKill('low', true)
       inn.play(inn.info.firstBeat, when)

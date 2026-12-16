@@ -251,7 +251,7 @@ function ModeCards({ mode, onPick }) {
             <span className={`text-[10px] font-semibold uppercase tracking-[0.26em] ${on ? 'text-[#ffc900]' : 'text-white/45'}`}>{m.god}</span>
             <span className="mt-1 block max-w-[62%] font-sans-bold text-xl font-extrabold leading-tight tracking-tight">{m.name}</span>
             <span className="mt-2 block max-w-[58%] text-[12px] leading-snug text-white/55">{m.line}</span>
-            <GodFigure src={m.img} alt="" sun={false} still depth={0.6} className="pointer-events-none absolute -bottom-2 -right-2 h-[88%] w-[46%]" />
+            <GodFigure src={m.img} alt="" sun={false} fade still depth={0.6} className="pointer-events-none absolute -bottom-2 -right-1 h-[92%] w-[46%]" />
           </button>
         )
       })}
