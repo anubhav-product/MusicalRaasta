@@ -7,6 +7,9 @@ function bq(ctx, type, f, q = 1) { const n = ctx.createBiquadFilter(); n.type = 
 function an(ctx, n) { const a = ctx.createAnalyser(); a.fftSize = n; return a }
 const db = (x) => Math.pow(10, x / 20)
 
+/** Counters for QA: how many loop-hops the DJ has made (should stay 0 in a normal AI set). */
+export const STATS = { hops: 0 }
+
 /** Decoded audio + analysis for recently used tracks, so a repeat load is instant. */
 const CACHE = new Map()
 const CACHE_MAX = 10 // each entry holds a decoded 30 s stereo buffer (~11 MB)
@@ -167,11 +170,11 @@ class Deck {
 
   /**
    * Match this deck's tempo to a target BPM, folding half/double time. Speed changes are
-   * capped (default ±3.5%) because changing speed also changes pitch — beyond a few percent
+   * capped (default ±5%, under one semitone) because changing speed also changes pitch — beyond a few percent
    * vocals start to sound chipmunk-high or sluggish-low. Returns false if the gap is too
    * wide to lock, in which case the track keeps its own speed.
    */
-  syncTo(targetBpm, lim = 0.035) {
+  syncTo(targetBpm, lim = 0.05) {
     if (!this.info) return false
     let best = null
     for (const m of [0.5, 1, 2]) {
@@ -206,6 +209,7 @@ class Deck {
    */
   hop(start, beats, at) {
     if (!this.buffer || !this.playing) return
+    STATS.hops++
     const len = this.beatLen() * beats
     const src = this.ctx.createBufferSource()
     src.buffer = this.buffer
@@ -275,6 +279,101 @@ class Deck {
   setTrim(v) { this.trim.gain.value = v }
 }
 
+
+/**
+ * The booth's ambience: a synthesised bed that the DJ conducts. A pad sits in the key of the
+ * track that is playing (so it never clashes), a breath of filtered noise gives it air, and both
+ * go through a generated reverb. The AI moves it with the set — thin and dark in the warm-up,
+ * opening and brightening through the build, ducking out for the drop and blooming back after,
+ * then swelling wide in the breakdown. Everything glides, so it is felt more than heard.
+ */
+class Ambience {
+  constructor(ctx, out) {
+    this.ctx = ctx
+    this.root = 0
+    this.on = true
+    this.out = ctx.createGain(); this.out.gain.value = 0; this.out.connect(out)
+    this.lp = ctx.createBiquadFilter(); this.lp.type = 'lowpass'; this.lp.frequency.value = 600; this.lp.Q.value = 0.5
+    this.padGain = ctx.createGain(); this.padGain.gain.value = 0
+    this.lp.connect(this.padGain)
+
+    // a soft 4-voice pad: root, fifth, third, octave — two slightly detuned oscillators each
+    this.voices = []
+    const intervals = [0, 7, 4, 12]
+    for (const iv of intervals) for (const det of [-6, 6]) {
+      const o = ctx.createOscillator(); o.type = 'sawtooth'; o.detune.value = det
+      const g = ctx.createGain(); g.gain.value = iv === 0 ? 0.2 : iv === 12 ? 0.08 : 0.12
+      o.connect(g).connect(this.lp); o.start(); this.voices.push({ o, g, iv })
+    }
+    // slow movement so the pad breathes
+    const lfo = ctx.createOscillator(); lfo.frequency.value = 0.07
+    const lfoG = ctx.createGain(); lfoG.gain.value = 180
+    lfo.connect(lfoG).connect(this.lp.frequency); lfo.start()
+
+    // air: band-passed noise
+    this.airGain = ctx.createGain(); this.airGain.gain.value = 0
+    this.air = ctx.createBufferSource(); this.air.buffer = makeNoise(ctx, 4); this.air.loop = true
+    this.airBp = ctx.createBiquadFilter(); this.airBp.type = 'bandpass'; this.airBp.frequency.value = 1800; this.airBp.Q.value = 0.6
+    this.air.connect(this.airBp).connect(this.airGain); this.air.start()
+
+    // reverb (generated impulse: decaying noise), shared by the pad and the air
+    this.verb = ctx.createConvolver(); this.verb.buffer = makeImpulse(ctx, 3.2, 2.4)
+    this.wet = ctx.createGain(); this.wet.gain.value = 0.55
+    this.dry = ctx.createGain(); this.dry.gain.value = 0.6
+    this.padGain.connect(this.dry); this.airGain.connect(this.dry)
+    this.padGain.connect(this.verb); this.airGain.connect(this.verb)
+    this.verb.connect(this.wet)
+    this.dry.connect(this.out); this.wet.connect(this.out)
+    this.setKey(0, false, true)
+  }
+
+  /** Move the pad into the key of the music (glides, so a key change is a slow slide not a jump). */
+  setKey(tonic, minor, instant = false) {
+    this.root = tonic
+    const base = 440 * Math.pow(2, (48 + tonic - 69) / 12) // C3..B3
+    for (const v of this.voices) {
+      const third = v.iv === 4 && minor ? 3 : v.iv
+      const f = base * Math.pow(2, third / 12)
+      if (instant) v.o.frequency.value = f
+      else v.o.frequency.setTargetAtTime(f, this.ctx.currentTime, 1.6)
+    }
+  }
+
+  /**
+   * mood: { level 0..1 overall, bright 0..1 filter, air 0..1 noise, wet 0..1 reverb }.
+   * tc is how fast to travel there, in seconds — long for a build, short for a drop.
+   */
+  setMood({ level, bright, air, wet }, tc = 2.5) {
+    const t = this.ctx.currentTime, k = this.on ? 1 : 0
+    this.padGain.gain.setTargetAtTime(0.5 * level * k, t, tc)
+    this.out.gain.setTargetAtTime(0.5 * k, t, 0.4)
+    this.lp.frequency.setTargetAtTime(260 + bright * bright * 5200, t, tc)
+    this.airGain.gain.setTargetAtTime(0.35 * air * k, t, tc)
+    this.airBp.frequency.setTargetAtTime(700 + bright * 4200, t, tc)
+    this.wet.gain.setTargetAtTime(0.25 + 0.75 * wet, t, tc)
+  }
+  /** Sudden cut for the drop: the bed vanishes for a beat so the impact lands in clean air. */
+  duck(ms = 700) {
+    const t = this.ctx.currentTime
+    this.out.gain.cancelScheduledValues(t)
+    this.out.gain.setTargetAtTime(0.0, t, 0.03)
+    this.out.gain.setTargetAtTime(this.on ? 0.5 : 0, t + ms / 1000, 0.5)
+  }
+  enable(on) { this.on = on; this.out.gain.setTargetAtTime(on ? 0.5 : 0, this.ctx.currentTime, 0.4) }
+  silence() { this.setMood({ level: 0, bright: 0.2, air: 0, wet: 0.3 }, 0.6) }
+}
+
+function makeNoise(ctx, secs) {
+  const b = ctx.createBuffer(1, ctx.sampleRate * secs, ctx.sampleRate), d = b.getChannelData(0)
+  for (let i = 0; i < d.length; i++) d[i] = Math.random() * 2 - 1
+  return b
+}
+function makeImpulse(ctx, secs, decay) {
+  const n = Math.floor(ctx.sampleRate * secs), b = ctx.createBuffer(2, n, ctx.sampleRate)
+  for (let c = 0; c < 2; c++) { const d = b.getChannelData(c); for (let i = 0; i < n; i++) d[i] = (Math.random() * 2 - 1) * Math.pow(1 - i / n, decay) }
+  return b
+}
+
 /**
  * Two decks, a crossfader and a master chain, plus a tiny task runner (`ramp`) that
  * drives parameter moves frame by frame so AutoMix and the UI share one source of truth.
@@ -296,10 +395,37 @@ export class DJEngine {
     glue.threshold.value = -20; glue.knee.value = 14; glue.ratio.value = 2.5; glue.attack.value = 0.02; glue.release.value = 0.25
     this.master.connect(glue).connect(this.limiter).connect(this.meter).connect(this.ctx.destination)
     this.decks = [new Deck(this.ctx, this.master, 'A'), new Deck(this.ctx, this.master, 'B')]
+    this.amb = new Ambience(this.ctx, this.master)
+    if (typeof window !== 'undefined') window.__djStats = STATS // QA only
+    this.noise = makeNoise(this.ctx, 2)
     this.cross = 0.5
     this.tasks = []
     this.setCross(0.5)
     this._timer = setInterval(() => this._tick(performance.now()), 40)
+  }
+
+  /** Rising white-noise sweep (the classic DJ riser) from `at` for `dur` seconds. */
+  riser(at, dur, level = 0.22) {
+    const c = this.ctx, src = c.createBufferSource()
+    src.buffer = this.noise; src.loop = true
+    const bp = c.createBiquadFilter(); bp.type = 'bandpass'; bp.Q.value = 1.3
+    bp.frequency.setValueAtTime(300, at); bp.frequency.exponentialRampToValueAtTime(8500, at + dur)
+    const g = c.createGain()
+    g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(level, at + dur * 0.94); g.gain.linearRampToValueAtTime(0, at + dur + 0.04)
+    src.connect(bp).connect(g).connect(this.master)
+    src.start(at); src.stop(at + dur + 0.1)
+  }
+  /** The drop's hit: a falling sub-bass thump plus a short noise burst. */
+  impact(at) {
+    const c = this.ctx
+    const o = c.createOscillator(); o.type = 'sine'
+    o.frequency.setValueAtTime(130, at); o.frequency.exponentialRampToValueAtTime(38, at + 0.38)
+    const g = c.createGain(); g.gain.setValueAtTime(0.0001, at); g.gain.exponentialRampToValueAtTime(0.7, at + 0.008); g.gain.exponentialRampToValueAtTime(0.0001, at + 1.0)
+    o.connect(g).connect(this.master); o.start(at); o.stop(at + 1.1)
+    const n = c.createBufferSource(); n.buffer = this.noise
+    const lp = c.createBiquadFilter(); lp.type = 'lowpass'; lp.frequency.setValueAtTime(5000, at); lp.frequency.exponentialRampToValueAtTime(400, at + 0.5)
+    const ng = c.createGain(); ng.gain.setValueAtTime(0.0001, at); ng.gain.exponentialRampToValueAtTime(0.28, at + 0.006); ng.gain.exponentialRampToValueAtTime(0.0001, at + 0.55)
+    n.connect(lp).connect(ng).connect(this.master); n.start(at); n.stop(at + 0.7)
   }
 
   /** Load and analyse a track without putting it on a deck (used to scout candidates in parallel). */
@@ -313,7 +439,7 @@ export class DJEngine {
     })
   }
   /** Run fn(easedProgress) every frame for `ms`. */
-  ramp(ms, fn, { ease, done } = {}) { this.tasks.push({ t0: performance.now(), ms, fn, ease, done }) }
+  ramp(ms, fn, { ease, done, delay = 0 } = {}) { this.tasks.push({ t0: performance.now() + delay, ms, fn, ease, done }) }
   clearTasks() { this.tasks = [] }
 
   /** Equal-power crossfade: constant perceived loudness across the whole travel. */
@@ -335,6 +461,7 @@ export class DJEngine {
   destroy() {
     clearInterval(this._timer)
     this.decks.forEach((d) => d.pause())
+    this.amb.silence()
     for (const [k, v] of CACHE) if (v.ctx === this.ctx) CACHE.delete(k) // free this session's decoded audio
     this.ctx.close()
   }

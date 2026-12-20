@@ -61,12 +61,23 @@ export function analyze(buffer) {
     if (score > best.score) best = { score, bpm, lag: (60 / bpm) * fps }
   }
 
-  // Phase: where within one beat the grid should start so it lands on the onsets.
+  // Refine the tempo to 0.05 BPM around the coarse winner. At 0.5 BPM resolution a 16-beat
+  // grid drifts by ~7% of a beat; at 0.05 it is under 1%, which is what keeps two "locked" tracks
+  // from slowly sliding apart during a long blend.
+  let fine = { score: -1, bpm: best.bpm }
+  for (let bpm = best.bpm - 0.75; bpm <= best.bpm + 0.75; bpm += 0.05) {
+    const sc = scoreAt(bpm)
+    if (sc > fine.score) fine = { score: sc, bpm }
+  }
+  best = { score: fine.score, bpm: fine.bpm, lag: (60 / fine.bpm) * fps }
+  const onsetAt = (x) => { const a = Math.floor(x); if (a < 0 || a >= frames - 1) return 0; const t = x - a; return onset[a] * (1 - t) + onset[a + 1] * t }
+
+  // Phase: where within one beat the grid should start so it lands on the onsets (sub-frame).
   let phase = 0, phaseScore = -1
-  for (let p = 0; p < best.lag; p += 0.5) {
-    let s = 0
-    for (let idx = p; idx < frames - 1; idx += best.lag) s += onset[Math.floor(idx)]
-    if (s > phaseScore) { phaseScore = s; phase = p }
+  for (let p = 0; p < best.lag; p += 0.1) {
+    let sc = 0
+    for (let idx = p; idx < frames - 1; idx += best.lag) sc += onsetAt(idx)
+    if (sc > phaseScore) { phaseScore = sc; phase = p }
   }
 
   // Energy of every 8-beat phrase, so the DJ can find the quiet breakdown to exit on.
@@ -87,7 +98,7 @@ export function analyze(buffer) {
     if (sc > hookScore) { hookScore = sc; hookIdx = k }
   }
   const hookStart = firstBeat + hookIdx * plen
-  return { bpm: Math.round(best.bpm * 10) / 10, firstBeat, rms, peaks, duration: buffer.duration, key: detectKey(ch, sr), phraseE, hookIdx, hookStart }
+  return { bpm: Math.round(best.bpm * 100) / 100, firstBeat, rms, peaks, duration: buffer.duration, key: detectKey(ch, sr), phraseE, hookIdx, hookStart }
 }
 
 // Krumhansl–Schmuckler key profiles (major / minor), index 0 = tonic.
@@ -136,6 +147,13 @@ function detectKey(ch, sr) {
   }
   const num = best.minor ? CAM_MIN[best.tonic] : CAM_MAJ[best.tonic]
   return { name: `${NAMES[best.tonic]}${best.minor ? 'm' : ''}`, camelot: `${num}${best.minor ? 'A' : 'B'}`, num, minor: best.minor, confidence: best.r }
+}
+
+/** Tonic pitch class (0 = C) for a Camelot position, so ambience can sit in the playing track's key. */
+export function tonicFromCamelot(num, minor) {
+  const table = minor ? CAM_MIN : CAM_MAJ
+  const i = table.indexOf(num)
+  return i < 0 ? 0 : i
 }
 
 /** Harmonic-mixing distance on the Camelot wheel: 0 = same, ~0.2 = neighbour/relative, 1 = clash. */

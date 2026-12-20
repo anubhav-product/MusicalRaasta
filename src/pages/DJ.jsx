@@ -267,13 +267,13 @@ export default function DJ() {
   const [error, setError] = useState('')
   const [mode, setMode] = useState('master')
   const [style, setStyle] = useState('auto')
-  const [setLen, setSetLen] = useState(0)
   const [vibe, setVibe] = useState([]) // chapter slugs; empty = all night
   const [promptText, setPromptText] = useState('')
   const [promptMsg, setPromptMsg] = useState('')
   const [log, setLog] = useState([])
   const [aiOn, setAiOn] = useState(false)
   const [level, setLevel] = useState(0)
+  const [ambOn, setAmbOn] = useState(true)
   const ai = useRef(null)
   const [dj, setDj] = useState(null) // the AutoDJ, as state so rendering never reads a ref
   const auto = useRef(false)
@@ -303,7 +303,7 @@ export default function DJ() {
     return () => { cancelAnimationFrame(raf); ai.current?.stop(); engine.destroy() }
   }, [engine])
 
-  useEffect(() => { if (ai.current) { ai.current.style = style; ai.current.setLength = setLen } }, [style, setLen, engine])
+  useEffect(() => { if (ai.current) { ai.current.style = style } }, [style, engine])
 
   const startAI = useCallback(async () => { setAiOn(true); await ai.current.start(style) }, [style])
   const stopAI = () => { ai.current?.stop({ silence: true }); setAiOn(false) }
@@ -398,7 +398,7 @@ export default function DJ() {
       <p className="mt-6 text-[10px] font-semibold uppercase tracking-[0.26em] text-white/45">Vibe — or choose your own</p>
       <div className="mt-3 flex flex-wrap items-center gap-2">
         <button onClick={() => chooseVibe('all')} className={pill(!vibe.length)}>✦ AI picks the vibe</button>
-        {!vibe.length && dj?.vibe && <span className="text-xs text-white/50">now: <b className="text-[#ffc900]">{dj.vibeName(dj.vibe)}</b></span>}
+        {!vibe.length && dj?.vibe && <span className="text-xs text-white/50">{dj.world === 'for-fun' ? 'Loud road' : 'Slow road'} · <b className="text-[#ffc900]">{dj.phaseName}</b> · {dj.vibeName(dj.vibe)}</span>}
       </div>
       {['within-you', 'for-fun'].map((r) => (
         <div key={r} className="mt-4">
@@ -420,19 +420,22 @@ export default function DJ() {
         ) : <p className="mt-2 text-sm text-white/40">Starting…</p>}
         <p className="mt-3 text-[10px] uppercase tracking-[0.24em] text-white/45">Up next</p>
         <p className="mt-1 truncate text-sm text-white/70">{next ? `${next.t.title} · ${next.t.artist}` : 'The AI is choosing…'}</p>
-        {next && <p className="mt-1 text-xs text-white/40">Enters on its hook — the famous lines — at {Math.floor(next.info.hookStart / 60)}:{String(Math.floor(next.info.hookStart % 60)).padStart(2, '0')} of the clip</p>}
+        {next && <p className="mt-1 text-xs text-white/40">{Math.round(next.info.bpm)} BPM · key {next.info.key?.camelot} · {next.locked ? 'beat-locked' : 'blended by ear'} · enters from the top, on a phrase boundary</p>}
         {aiOn && next && dj.eta != null && !dj.transitioning && (
           <p className="mt-2 text-xs text-white/45">Blend in <b className="text-[#ffc900]">{Math.floor(dj.eta / 60)}:{String(Math.floor(dj.eta % 60)).padStart(2, '0')}</b> · {STYLES[dj.planStyle]?.label}{!next.locked ? ' · by ear (tempos too far to lock)' : ''}</p>
         )}
       </div>
       <div className="mt-4 flex flex-wrap items-center gap-3">
+        <button onClick={() => { const v = !ambOn; setAmbOn(v); engine.amb.enable(v) }} aria-pressed={ambOn} className={`rounded-full border px-5 py-2.5 text-sm font-semibold transition ${ambOn ? 'border-[#ffc900] text-[#ffc900]' : 'border-white/20 text-white/60 hover:bg-white/10'}`}>Ambience {ambOn ? 'on' : 'off'}</button>
         <button disabled={!aiOn || !next} onClick={() => dj.forceNow('auto', true)} className="rounded-full border border-white/20 px-5 py-2.5 text-sm font-semibold transition hover:bg-white/10 disabled:opacity-30">Skip to next ▸▸</button>
         <button onClick={aiOn ? stopAI : startAI} className="rounded-full px-5 py-2.5 text-sm font-semibold text-black" style={{ background: aiOn ? '#fca5a5' : '#ffc900' }}>{aiOn ? 'Stop' : 'Resume the set'}</button>
       </div>
       <details className="mt-5 text-sm text-white/60">
         <summary className="cursor-pointer text-[11px] uppercase tracking-[0.24em] text-white/45">How this DJ thinks</summary>
         <ul className="mt-3 list-disc space-y-1.5 pl-5 text-xs leading-relaxed text-white/50">
-          <li>Picks each song’s famous lines: it finds the fullest sustained phrase (the chorus) and brings every track in on its hook.</li>
+          <li>Plays a set, not a shuffle: eight-track cycles of warm-up, build, a real drop (riser, cut and impact), peak and breakdown, all inside one world so the vibe holds.</li>
+          <li>The ambience bed is conducted by the set: a pad in the playing track’s key that thins out in the warm-up, opens through the build, ducks for the drop and swells in the breakdown.</li>
+          <li>Digs the whole crate: every song is pre-measured, and the next one must lock on tempo, sit in a neighbouring key and land on the energy the shape calls for. It never loops a bar to fill time.</li>
           <li>Harmonic mixing: reads each track’s key and prefers neighbours on the Camelot wheel.</li>
           <li>Beat-matches only within ±3.5% so vocals never go chipmunk; otherwise it blends by ear with filter and echo.</li>
           <li>Phrase mixing: blends start on the beat, one bass at a time (bass-swap), with a limiter on the master.</li>
@@ -448,10 +451,6 @@ export default function DJ() {
         <p className="mt-3 text-[10px] uppercase tracking-[0.24em] text-white/45">Transition</p>
         <div className="mt-2 flex flex-wrap gap-2">
           {[['auto', 'AI decides'], ...Object.entries(STYLES).map(([id, st]) => [id, st.label])].map(([id, l]) => <button key={id} onClick={() => setStyle(id)} className={pill(style === id)}>{l}</button>)}
-        </div>
-        <p className="mt-4 text-[10px] uppercase tracking-[0.24em] text-white/45">Time per track</p>
-        <div className="mt-2 flex flex-wrap gap-2">
-          {[[0, 'Natural'], [60, '1 min'], [120, '2 min'], [180, '3 min'], [240, '4 min']].map(([v, l]) => <button key={v} onClick={() => setSetLen(v)} className={pill(setLen === v)}>{l}</button>)}
         </div>
       </details>
     </>
@@ -486,10 +485,6 @@ export default function DJ() {
       <p className="mt-5 text-[10px] uppercase tracking-[0.24em] text-white/45">Transition</p>
       <div className="mt-2 flex flex-wrap gap-2">
         {[['auto', 'AI decides'], ...Object.entries(STYLES).map(([id, st]) => [id, st.label])].map(([id, l]) => <button key={id} onClick={() => setStyle(id)} title={STYLES[id]?.inspired} className={pill(style === id)}>{l}</button>)}
-      </div>
-      <p className="mt-5 text-[10px] uppercase tracking-[0.24em] text-white/45">Time per track</p>
-      <div className="mt-2 flex flex-wrap gap-2">
-        {[[0, 'Natural'], [60, '1 min'], [120, '2 min'], [180, '3 min'], [240, '4 min']].map(([v, l]) => <button key={v} onClick={() => setSetLen(v)} className={pill(setLen === v)}>{l}</button>)}
       </div>
     </>
   )
